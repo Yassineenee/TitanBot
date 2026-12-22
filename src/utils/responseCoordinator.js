@@ -1,7 +1,16 @@
 // responseCoordinator.js — single respond-once gate for prefix and slash commands
 
+import { MessageFlags, MessageFlagsBitField } from 'discord.js';
 import { buildUserErrorEmbed } from './embeds.js';
 import { logger } from './logger.js';
+
+// Een gewoon bericht kan niet privé zijn, dus die vlag gaat eraf.
+function openbaar(payload) {
+  if (!payload || typeof payload !== 'object' || payload.flags == null) return payload;
+  const { flags, ephemeral, ...rest } = payload;
+  const over = new MessageFlagsBitField(flags).remove(MessageFlags.Ephemeral).bitfield;
+  return over ? { ...rest, flags: over } : rest;
+}
 
 function getCommandJson(commandData) {
   return commandData?.toJSON ? commandData.toJSON() : commandData;
@@ -86,7 +95,7 @@ export class ResponseCoordinator {
       return null;
     }
 
-    const sentMessage = await this.message.channel.send(payload);
+    const sentMessage = await this.message.channel.send(openbaar(payload));
     this.setReplyMessage(sentMessage);
     return sentMessage;
   }
@@ -109,7 +118,7 @@ export class ResponseCoordinator {
     this.interaction.replied = true;
 
     if (this.message?.channel) {
-      const sentMessage = await this.message.channel.send(payload);
+      const sentMessage = await this.message.channel.send(openbaar(payload));
       this.setReplyMessage(sentMessage);
       return sentMessage;
     }
@@ -124,7 +133,7 @@ export class ResponseCoordinator {
 
     if (this.interaction.replied) {
       if (this.message?.channel) {
-        return this.message.channel.send(payload);
+        return this.message.channel.send(openbaar(payload));
       }
       await this.interaction.followUp(payload);
       return null;
@@ -150,7 +159,7 @@ export class ResponseCoordinator {
       } catch (error) {
         logger.debug(`ResponseCoordinator edit failed: ${error.message}`);
         if (this.message?.channel) {
-          const sentMessage = await this.message.channel.send(payload);
+          const sentMessage = await this.message.channel.send(openbaar(payload));
           this.setReplyMessage(sentMessage);
           return sentMessage;
         }
@@ -172,7 +181,7 @@ export class ResponseCoordinator {
 
   async followUp(payload) {
     if (this.message?.channel) {
-      return this.message.channel.send(payload);
+      return this.message.channel.send(openbaar(payload));
     }
 
     return this.interaction.followUp(payload);

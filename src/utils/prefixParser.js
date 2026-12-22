@@ -75,6 +75,9 @@ function parseArguments(input) {
   return args;
 }
 
+// Een bestaand onderdeel gaat voor een afkorting: "music stop" is niet "music end".
+const kiesSub = (arg, subs = []) => (subs.some((s) => s.name === arg.toLowerCase()) ? arg.toLowerCase() : resolveSubcommandAlias(arg));
+
 export function mapArgumentsToOptions(args, commandData) {
   const options = {};
   let subcommandName = null;
@@ -97,7 +100,11 @@ export function mapArgumentsToOptions(args, commandData) {
     };
   }
 
-  const subcommandGroup = cmdData.options.find((opt) => opt.type === 2);
+  // Een commando kan losse onderdelen en groepen naast elkaar hebben, zoals todo add en todo share add.
+  const groups = cmdData.options.filter((opt) => opt.type === 2);
+  const looseSubcommands = cmdData.options.some((opt) => opt.type === 1);
+  const namedGroup = groups.find((g) => g.name === args[0]?.toLowerCase());
+  const subcommandGroup = groups.length && (namedGroup || !looseSubcommands) ? { options: groups } : undefined;
   const subcommands = cmdData.options.filter((opt) => opt.type === 1);
   const hasSubcommands = subcommands.length > 0 && !subcommandGroup;
 
@@ -113,7 +120,7 @@ export function mapArgumentsToOptions(args, commandData) {
       subcommandGroupName = args[0].toLowerCase();
       const group = subcommandGroup.options?.find((g) => g.name === subcommandGroupName);
       if (group && args.length > 1) {
-        subcommandName = resolveSubcommandAlias(args[1]);
+        subcommandName = kiesSub(args[1], group.options);
         const sub = group.options?.find((s) => s.name === subcommandName);
         if (sub) {
           optionDefs = sub.options?.filter((opt) => opt.type !== 1 && opt.type !== 2) || [];
@@ -127,7 +134,7 @@ export function mapArgumentsToOptions(args, commandData) {
     }
   } else if (hasSubcommands) {
     if (args.length > 0) {
-      const resolvedSubcommand = resolveSubcommandAlias(args[0]);
+      const resolvedSubcommand = kiesSub(args[0], subcommands);
       logger.debug(
         `Looking for subcommand: ${resolvedSubcommand}, available: ${subcommands.map((s) => s.name).join(', ')}`,
       );
