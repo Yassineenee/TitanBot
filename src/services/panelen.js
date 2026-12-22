@@ -21,7 +21,7 @@ export const KLEUREN = [
   { naam: 'Rood', emoji: '🔴', kleur: 0xed4245 }, { naam: 'Oranje', emoji: '🟠', kleur: 0xf0883e },
   { naam: 'Geel', emoji: '🟡', kleur: 0xf7e25b }, { naam: 'Groen', emoji: '🟢', kleur: 0x57f287 },
   { naam: 'Blauw', emoji: '🔵', kleur: 0x3498db }, { naam: 'Paars', emoji: '🟣', kleur: 0x9b59b6 },
-  { naam: 'Roze', emoji: '🌸', kleur: 0xff7ac6 }, { naam: 'Turkoois', emoji: '🩵', kleur: 0x1abc9c },
+  { naam: 'Turkoois', emoji: '🩵', kleur: 0x1abc9c },
   { naam: 'Bruin', emoji: '🟤', kleur: 0xa0714f }, { naam: 'Wit', emoji: '⚪', kleur: 0xf5f5f5 },
 ];
 const UIT = 'uit';
@@ -36,6 +36,13 @@ export async function zorgVoorMenurollen(client, guild) {
     const role = guild.roles.cache.find((r) => r.name === naam && !r.managed)
       ?? await guild.roles.create({ name: naam, permissions: [], ...(kleur && { colors: { primaryColor: kleur } }), reason: 'Rollenmenu' }).then((r) => { nieuw++; return r; });
     ids[naam] = role.id;
+  }
+  // Rollen die niet meer in het menu staan, verdwijnen als niemand ze heeft.
+  const namen = [...MELDINGEN, ...KLEUREN].map(({ naam }) => naam);
+  for (const naam of Object.keys(ids).filter((oud) => !namen.includes(oud))) {
+    const role = guild.roles.cache.get(ids[naam]);
+    if (role && role.members.size === 0) await role.delete('Uit het rollenmenu gehaald');
+    delete ids[naam];
   }
   await client.db.set(sleutel(guild.id), ids);
   return nieuw;
