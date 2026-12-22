@@ -112,6 +112,7 @@ export async function toonUitnodigingen(client, guild, member) {
   const door = data.leden[member.id]?.door;
   const regels = [`<@${member.id}> heeft **${mij.er}** ${mij.er === 1 ? 'lid binnengehaald dat er nog is' : 'leden binnengehaald die er nog zijn'}.`, `✅ Geverifieerd: **${mij.geverifieerd}**`, `➖ Weer weggegaan: **${mij.weg}**`];
   if (mij.eerder) regels.push(`-# Voordat ik ging tellen, waren deze links al ${mij.eerder} keer gebruikt.`);
+  if (!data.beloond?.[member.id]) regels.push('-# Bij 5 geverifieerde leden krijg je 💎 VIP. Accounts jonger dan een week tellen daarvoor niet mee.');
   if (door) regels.push(`-# Zelf uitgenodigd door <@${door}>.`);
   return { embeds: [new EmbedBuilder().setColor(0x43d17a).setTitle('📨 Uitnodigingen').setDescription(regels.join('\n'))] };
 }
@@ -121,4 +122,24 @@ export async function topUitnodigingen(client, guild) {
   const lijst = Object.entries(per).filter(([, n]) => n.er).sort((a, b) => b[1].geverifieerd - a[1].geverifieerd || b[1].er - a[1].er).slice(0, 10)
     .map(([id, n], i) => `**${i + 1}.** <@${id}> - **${n.geverifieerd}** geverifieerd${n.er > n.geverifieerd ? `, ${n.er - n.geverifieerd} nog niet` : ''}${n.weg ? `, ${n.weg} weg` : ''}`);
   return { embeds: [new EmbedBuilder().setColor(0x43d17a).setTitle('📨 Meeste uitnodigingen').setDescription(lijst.join('\n') || 'Er is nog niemand binnengekomen sinds ik tel.')] };
+}
+
+const OUD_GENOEG = 7 * 86_400_000; // nepaccounts zijn meestal net gemaakt
+
+/** Uitnodigingen die meetellen voor de beloning: nog in de server, geverifieerd en met een account van minstens een week oud. */
+export async function geldigeUitnodigingen(client, guild, lidId) {
+  const data = await client.db.get(sleutel(guild.id), null);
+  const door = data?.leden?.[lidId]?.door;
+  if (!door) return { door: null };
+  const rolId = (await poort(client, guild.id))?.rolId;
+  const aantal = Object.entries(data.leden).filter(([id, i]) => {
+    const lid = i.door === door && guild.members.cache.get(id);
+    return lid && (id === lidId || !rolId || lid.roles.cache.has(rolId)) && i.op - lid.user.createdTimestamp >= OUD_GENOEG;
+  }).length;
+  return { door, aantal, beloond: Boolean(data.beloond?.[door]) };
+}
+
+export async function zetBeloond(client, guild, door) {
+  const data = await client.db.get(sleutel(guild.id), null);
+  if (data) await client.db.set(sleutel(guild.id), { ...data, beloond: { ...data.beloond, [door]: Date.now() } });
 }

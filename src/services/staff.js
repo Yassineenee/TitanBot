@@ -1,5 +1,6 @@
 // De vier staffrollen. Elke rol kan alles van de rol eronder, plus wat hier bij staat.
 import { ContainerBuilder, MessageFlags, PermissionFlagsBits as P, TextDisplayBuilder } from 'discord.js';
+import { wisSnipes } from './snipe.js';
 import { logger } from '../utils/logger.js';
 
 export const STAFF = [
@@ -164,6 +165,10 @@ export const STAFF_COMMANDOS = {
     tekst: 'Zet iemands microfoon uit in spraakkanalen. Typen kan diegene nog wel.\nMet `,unmute @naam` haal je het weg.',
   },
   unmute: { niveau: 1, voer: (m, c, t) => dempen(m, c, t, false), gebruik: ['unmute @naam'], voorbeeld: 'unmute @Sam', tekst: 'Laat iemand weer praten in spraakkanalen.' },
+  clearsnipe: {
+    niveau: 1, zonder: true, gebruik: ['cs'], tekst: 'Wist wat `,s` en `,es` in dit kanaal laten zien. `,clearsnipe` werkt ook.',
+    voer: async (message) => (wisSnipes(message.channelId) ? '🧹 Gewist. `,s` laat hier niets meer zien.' : 'Er was hier niets om te wissen.'),
+  },
   aankondiging: {
     niveau: 4, voer: aankondiging, gebruik: ['aankondiging tekst'], voorbeeld: 'aankondiging Vanavond om 20:00 een event!',
     tekst: 'Plaatst je bericht in mededelingen en pingt iedereen met de rol Aankondigingen. Je kunt daar ook gewoon zelf typen.',
@@ -173,7 +178,7 @@ export const STAFF_COMMANDOS = {
     tekst: 'Geeft iemand een rol, of haalt hem weg als diegene hem al heeft. Staffrollen kun je hiermee niet geven.',
   },
 };
-export const STAFF_ALIAS = { dempen: 'mute', announce: 'aankondiging', announcement: 'aankondiging', role: 'rol' };
+export const STAFF_ALIAS = { dempen: 'mute', announce: 'aankondiging', announcement: 'aankondiging', role: 'rol', cs: 'clearsnipe' };
 
 export async function voerStaffCommando(message, client, naam, tekst) {
   try {

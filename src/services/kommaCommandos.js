@@ -46,7 +46,7 @@ const VOORBEELD = {
 const EXTRA = {
   poll: 'Zet een `|` tussen de vraag en de keuzes.', purge: 'Berichten ouder dan 14 dagen kan Discord niet zo verwijderen.',
   timeout: 'Iemand kan zo lang niet typen of praten. Maximaal 28 dagen. Met `,untimeout @naam` haal je het weg.',
-  warn: 'Met `,warnings @naam` zie je alle waarschuwingen van iemand.', ban: 'Met `,unban ID` maak je het ongedaan.',
+  warn: 'Bij 3 waarschuwingen volgt een timeout van 1 uur, bij 5 een kick. Met `,warnings @naam` zie je ze allemaal.', ban: 'Met `,unban ID` maak je het ongedaan.',
   kick: 'Diegene kan met een nieuwe uitnodiging terugkomen.', lock: 'Met `,unlock` gaat het kanaal weer open.',
 };
 const EIGEN = {
@@ -356,7 +356,7 @@ export async function leesKomma(message, client, guildConfig) {
   const staf = STAFF_ALIAS[getypt] ?? getypt;
   if (STAFF_COMMANDOS[staf]) {
     if (await staffNiveau(client, member) < STAFF_COMMANDOS[staf].niveau) await zeg(message, { content: '🔒 Dit commando is alleen voor het team.' });
-    else if (!tekst && !message.reference) await zeg(message, eigenUitleg(staf));
+    else if (!tekst && !message.reference && !STAFF_COMMANDOS[staf].zonder) await zeg(message, eigenUitleg(staf));
     else await zeg(message, { content: await voerStaffCommando(message, client, staf, tekst) });
     return klaar;
   }

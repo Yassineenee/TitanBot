@@ -8,6 +8,7 @@ import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { logger } from '../utils/logger.js';
 import { dichtTot } from './antiraid.js';
+import { beloonUitnodiger } from './beloningen.js';
 import { logGeverifieerd } from './logkanalen.js';
 import { HUISKLEUR, plaatsOfVernieuw } from './panelen.js';
 import { stuurWelkom } from './welkomstkaart.js';
@@ -72,6 +73,7 @@ export async function rondVerificatieAf(interaction, client, [a, b]) {
     await interaction.editReply(`✅ Gelukt! Je kunt nu overal bij.${chat ? ` Zeg hallo in <#${chat.id}>.` : ''}`);
 
     await logGeverifieerd(member);
+    await beloonUitnodiger(member);
     const welkom = await getWelcomeConfig(client, guild.id);
     const channel = welkom?.enabled ? guild.channels.cache.get(welkom.channelId) : null;
     if (channel?.isTextBased()) await stuurWelkom(member, channel, welkom.welcomePing);

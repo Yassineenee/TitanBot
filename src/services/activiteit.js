@@ -125,8 +125,7 @@ export function startActiviteit(client) {
 
 // ---- Uitlezen ----
 
-async function leesDagen(client, guildId) {
-  const dagen = laatsteDagen(DAGEN);
+async function leesDagen(client, guildId, dagen = laatsteDagen(DAGEN)) {
   const uit = await Promise.all(dagen.map(async (dag) => voegSamen(structuredClone(await client.db.get(sleutel(guildId, dag), {}) ?? {}), buffer.get(`${guildId}|${dag}`))));
   return { dagen, uit };
 }
@@ -276,4 +275,13 @@ export async function topActief(client, guild) {
   return { embeds: [new EmbedBuilder().setColor(0x43d17a).setTitle('Meest actief in 14 dagen').addFields(
     { name: '💬 Berichten', value: lijst('b', getal), inline: true }, { name: '🔊 Spraak', value: lijst('s', duur), inline: true },
   )] };
+}
+
+/** De beste typer en prater van de zeven dagen voor de uitslag (maandag tot en met zondag). */
+export async function besteVanWeek(client, guild, maandag) {
+  const start = Date.parse(`${maandag}T12:00:00Z`);
+  const dagen = Array.from({ length: 7 }, (_, i) => new Date(start - (7 - i) * DAG).toISOString().slice(0, 10));
+  const { uit } = await leesDagen(client, guild.id, dagen);
+  const eerste = (soort) => ranglijst(uit, soort).find(([id]) => guild.members.cache.has(id)) ?? null;
+  return { typt: eerste('b'), praat: eerste('s') };
 }

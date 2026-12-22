@@ -1,5 +1,6 @@
 // Commando's voor iedereen die alleen met een komma (of S?) werken.
 import { mijnKaart, topActief } from './activiteit.js';
+import { toonBewerkt, toonSnipe } from './snipe.js';
 import { zoekLid } from './staff.js';
 import { toonUitnodigingen, topUitnodigingen } from './uitnodigingen.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
@@ -18,6 +19,8 @@ export const LEDEN_COMMANDOS = {
     voer: async (message, client, tekst) => { const lid = await wie(message, tekst); return lid ? mijnKaart(client, lid) : ONBEKEND; },
   },
   actief: { gebruik: ['actief'], tekst: 'De 10 leden die het meest typen en praten in 14 dagen. `S?top` werkt ook.', voer: (message, client) => topActief(client, message.guild) },
+  snipe: { gebruik: ['s', 's 2'], tekst: 'Laat het laatst verwijderde bericht in dit kanaal zien, of eentje daarvoor.', voer: async (message, client, tekst) => toonSnipe(message, tekst) },
+  editsnipe: { gebruik: ['es', 'es 2'], tekst: 'Laat zien wat er stond voordat iemand een bericht bewerkte.', voer: async (message, client, tekst) => toonBewerkt(message, tekst) },
   invites: {
     gebruik: ['invites', 'invites @naam', 'invites top'], tekst: 'Hoeveel leden iemand heeft uitgenodigd, of wie de meeste heeft.',
     voer: async (message, client, tekst) => {
@@ -27,7 +30,7 @@ export const LEDEN_COMMANDOS = {
     },
   },
 };
-export const LEDEN_ALIAS = { activiteit: 'me', uitnodigingen: 'invites', invite: 'invites' };
+export const LEDEN_ALIAS = { s: 'snipe', es: 'editsnipe', activiteit: 'me', uitnodigingen: 'invites', invite: 'invites' };
 
 export async function voerLedenCommando(message, client, naam, tekst) {
   if (!await checkRateLimit(`${message.author.id}:kaart`, 4, 20_000)) return { content: 'Rustig aan, probeer het over een paar seconden nog eens.' };

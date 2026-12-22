@@ -50,7 +50,7 @@ export async function zorgVoorMenurollen(client, guild) {
 }
 
 /** Kleurrollen (en eigen rollen van boosters) staan boven gewone rollen, maar altijd onder de moderators. */
-const APART = /(^|\s)(VIP|OG|Ladies)$/; // boven de gewone ledenrol, anders krijgen ze geen eigen groep in de ledenlijst
+const APART = /(^|\s)(VIP|OG|Ladies|Meest actief)$/; // boven de gewone ledenrol, anders krijgen ze geen eigen groep in de ledenlijst
 
 export async function ordenRollen(client, guild, plafond, eigenRolIds = []) {
   const ids = await client.db.get(sleutel(guild.id), {}) ?? {};
