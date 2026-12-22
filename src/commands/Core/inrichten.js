@@ -4,6 +4,8 @@ import { activateCountingGame, getCountingGameConfig } from '../../services/coun
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { eigenRolIds } from '../../services/boosts.js';
 import { ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
+import { poort, zetPoortAan } from '../../services/verificatie.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
 import { logger } from '../../utils/logger.js';
@@ -24,15 +26,17 @@ const GEEN_MEDIA = { deny: [P.AttachFiles, P.EmbedLinks], pic: [P.AttachFiles], 
 const LEZEN = { deny: [P.SendMessages, ...DRAADJES] };
 
 // naam: tekst na de emoji, daaraan herkent de bot het kanaal. oud: eerdere naam die wordt hernoemd.
+// open: ook zichtbaar zonder verificatie. poort: juist verborgen na verificatie. stil: ook het team kan hier niet praten.
 // deny geldt voor iedereen; pic, link en vc geven het recht terug aan die rol. Het team en de bot houden toegang.
 const INDELING = [
   { naam: '» Stats', kanalen: [
-    { emoji: '🌍', naam: 'Leden:', type: VOICE, teller: (guild) => guild.memberCount, deny: [P.Connect] },
-    { emoji: '💜', naam: 'Boosts:', type: VOICE, teller: (guild) => guild.premiumSubscriptionCount ?? 0, deny: [P.Connect] },
+    { emoji: '🌍', naam: 'Leden:', type: VOICE, teller: (guild) => guild.memberCount, deny: [P.Connect, P.SendMessages] },
+    { emoji: '💜', naam: 'Boosts:', type: VOICE, teller: (guild) => guild.premiumSubscriptionCount ?? 0, deny: [P.Connect, P.SendMessages] },
   ] },
   { naam: '» Welkom', kanalen: [
+    { emoji: '🔐', naam: 'verificatie', topic: 'Verifieer je hier om de rest van de server te zien.', poort: true, open: true, deny: [P.SendMessages, P.AddReactions, ...DRAADJES] },
     { emoji: '🌴', naam: 'welkom', topic: 'Nieuwe leden worden hier begroet.', ...LEZEN },
-    { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', ...LEZEN },
+    { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', open: true, ...LEZEN },
     { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN },
     { emoji: '🎨', naam: 'rollen', topic: 'Kies hier je meldingen en je naamkleur.', ...LEZEN },
     { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
@@ -49,12 +53,15 @@ const INDELING = [
   ] },
   { naam: '» Support', kanalen: [{ emoji: '🛟', naam: 'support', topic: 'Hulp nodig? Kies een onderwerp in het menu.', ...LEZEN }] },
   { naam: '» Voice', oud: 'Voice Channels', kanalen: [
-    { emoji: '🌙', naam: 'afk', type: VOICE, deny: [P.Speak, P.SendMessages] },
+    { emoji: '🌙', naam: 'afk', type: VOICE, stil: true, deny: [P.Speak, P.SendMessages, P.Stream, P.UseSoundboard] },
     { emoji: '🎧', naam: 'lounge', oud: 'General', type: VOICE, ...BESTANDEN },
     { emoji: '✨', naam: 'nieuw kanaal', type: VOICE, deny: [P.Speak, P.SendMessages] },
   ] },
   { naam: '» Tickets', oud: 'Tickets', kanalen: [] },
-  { naam: '» Team', deny: [P.ViewChannel], kanalen: [{ emoji: '🔍', naam: 'bot-logs', topic: 'Logboek van de bot, alleen voor het team.', deny: [P.ViewChannel] }] },
+  { naam: '» Team', deny: [P.ViewChannel], kanalen: [
+    ...LOGKANALEN.map(({ emoji, naam, topic }) => ({ emoji, naam, topic, deny: [P.ViewChannel] })),
+    { emoji: '🔍', naam: 'bot-logs', topic: 'Al het andere dat de bot doet, alleen voor het team.', deny: [P.ViewChannel] },
+  ] },
 ];
 
 const volleNaam = (item) => (item.emoji ? `${item.emoji}・${item.naam}` : item.naam);
@@ -83,6 +90,7 @@ export default {
     let aangepast = 0;
 
     const botRechten = bot.permissions;
+    const lid = guild.roles.cache.get((await poort(client, guild.id))?.rolId) ?? guild.roles.cache.find((r) => r.name === 'Lid' && !r.managed);
     // Rollen eerst: daarna pas verliest iedereen de rechten die bij de rol horen.
     const rollen = {};
     try {
@@ -115,8 +123,11 @@ export default {
       const extra = item.type === VOICE ? [P.ViewChannel, P.Connect] : [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.EmbedLinks];
       return [
         ...owoRecht,
-        { id: guild.id, deny },
-        ...team.map((id) => ({ id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
+        { id: guild.id, deny, allow: item.open ? [P.ViewChannel, P.ReadMessageHistory] : [] },
+        ...(item.poort && lid ? [{ id: lid.id, deny: [P.ViewChannel] }] : []),
+        ...team.map((id) => (item.stil
+          ? { id, allow: extra, deny }
+          : { id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
         ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
       ];
     };
@@ -201,6 +212,16 @@ export default {
       }
     });
 
+    await koppel('Logkanalen', async () => {
+      await bewaarLogkanalen(client, guild.id, result);
+      const config = await getGuildConfig(client, guild.id);
+      if (result['ticket-logs'] && config.ticketLogsChannelId !== result['ticket-logs'].id) {
+        await setGuildConfig(client, guild.id, { ...config, ticketLogsChannelId: result['ticket-logs'].id });
+      }
+    });
+    await koppel('Verificatie', () => zetPoortAan(client, guild, {
+      channel: result.verificatie, regels: result.regels, lid, mod: modRole && guild.roles.cache.get(modRole),
+    }));
     await koppel('Rollenmenu', async () => {
       gemaakt += await zorgVoorMenurollen(client, guild);
       await ordenRollen(client, guild, (modRole && guild.roles.cache.get(modRole)) ?? bot.roles.highest, await eigenRolIds(client, guild.id));
