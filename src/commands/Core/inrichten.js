@@ -53,8 +53,8 @@ const INDELING = [
     { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
   ] },
   { naam: '» Algemeen', oud: 'Text Channels', kanalen: [
-    { emoji: '🔥', naam: 'chat', oud: 'general', topic: "Gewoon kletsen. Foto's, video's en bestanden horen in media.", traag: 2, ...GEEN_MEDIA },
-    { emoji: '🎬', naam: 'media', topic: "Deel hier je foto's, video's, clips en bestanden.", traag: 5 },
+    { emoji: '🔥', naam: 'chat', oud: 'general', topic: "Gewoon kletsen. Foto's, video's en bestanden horen in media.", ...GEEN_MEDIA },
+    { emoji: '🎬', naam: 'media', topic: "Deel hier je foto's, video's, clips en bestanden." },
     { emoji: '🧩', naam: 'cmds', topic: 'Commando\'s van de bot, zoals /help en ,vc help.', ...BESTANDEN },
   ] },
   { naam: '» Games', kanalen: [
