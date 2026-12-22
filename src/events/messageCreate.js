@@ -20,6 +20,7 @@ import { behandelRaidCommando } from '../services/antiraid.js';
 import { bewaarBijlagen } from '../services/bestandskopie.js';
 import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
+import { leesKomma } from '../services/kommaCommandos.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
 const MESSAGE_XP_RATE_LIMIT_WINDOW_MS = 10000;
@@ -73,8 +74,10 @@ export default {
 async function handlePrefixCommand(message, client) {
   try {
     const guildConfig = await getGuildConfig(client, message.guild.id);
-    const prefix = guildConfig?.prefix || getCommandPrefix();
-    const parsed = parsePrefixCommand(message.content, prefix);
+    const komma = await leesKomma(message, client, guildConfig);
+    if (komma?.klaar) return;
+    const prefix = komma ? ',' : guildConfig?.prefix || getCommandPrefix();
+    const parsed = komma ?? parsePrefixCommand(message.content, prefix);
     
     if (!parsed) {
       return; 
@@ -83,14 +86,14 @@ async function handlePrefixCommand(message, client) {
     let { commandName, args } = parsed;
     const musicPrefixShortcut = commandName.toLowerCase();
     const MUSIC_PREFIX_SHORTCUTS = new Set(['leave', 'pause', 'resume', 'skip', 'stop', 'volume']);
-    if (MUSIC_PREFIX_SHORTCUTS.has(musicPrefixShortcut)) {
+    if (!komma && MUSIC_PREFIX_SHORTCUTS.has(musicPrefixShortcut)) {
       commandName = 'music';
       args = [musicPrefixShortcut, ...args];
     }
 
     logger.info(`Prefix command detected: ${commandName}, args: ${args.join(', ')}`);
 
-    const resolvedCommandName = resolveCommandAlias(commandName);
+    const resolvedCommandName = komma ? commandName : resolveCommandAlias(commandName);
     logger.info(`Resolved command name: ${resolvedCommandName}`);
     const command = client.commands.get(resolvedCommandName);
 
@@ -166,6 +169,7 @@ async function handlePrefixCommand(message, client) {
 
     logger.info(`Executing prefix command: ${prefix}${commandName} (resolved to ${resolvedCommandName}) by ${message.author.tag}`);
     
+    if (komma?.wisBericht) await message.delete().catch(() => {});
     await executePrefixCommand(command, message, args, client, prefix, guildConfig);
   } catch (error) {
     logger.error('Error handling prefix command:', error);
