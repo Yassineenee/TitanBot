@@ -1010,6 +1010,7 @@
  "Seconds between XP grants per user (default: 60)": "Seconden tussen XP per lid (standaard: 60)",
  "Open the interactive leveling configuration dashboard": "Open het instelpaneel voor levels",
  "{user} has leveled up to level {level}!": "{user} is nu level {level}!",
+ "${} has leveled up to level ${}!": "🎉 ${} is nu level ${}!",
  "Minimum XP (**${}**) cannot be greater than maximum XP (**${}**).": "De minimale XP (**${}**) kan niet hoger zijn dan de maximale XP (**${}**).",
  "I need **SendMessages** and **EmbedLinks** permissions in ${} to send level-up notifications.": "Ik heb de rechten **Berichten verzenden** en **Links insluiten** nodig in ${} om levelberichten te plaatsen.",
  "The leveling system is already set up on this server (level-up notifications go to <#${}>).": "Levels zijn al ingesteld in deze server (berichten gaan naar <#${}>).",
