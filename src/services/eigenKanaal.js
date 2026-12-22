@@ -15,8 +15,14 @@ const KNOPPEN = [
   ['toelaten', '✅', 'Toelaten'], ['kick', '🚫', 'Kicken'], ['overdragen', '👑', 'Overdragen'], ['claim', '🙋', 'Claimen'],
 ];
 
+const OWO_BOT = '408785106942164992';
+/** De rol van de OwO-bot, of undefined als die niet in de server zit. */
+export const owoRol = (guild) => guild.roles.cache.find((role) => role.tags?.botId === OWO_BOT);
+
 export function startRechten(guild, ownerId) {
+  const owo = owoRol(guild);
   return [
+    ...(owo ? [{ id: owo.id, deny: [P.ViewChannel] }] : []), // OwO hoort alleen in het kanaal owo
     { id: ownerId, allow: [P.ViewChannel, P.Connect, P.Speak] },
     // De bot houdt eigen toegang, ook als het kanaal op slot gaat of verborgen wordt.
     { id: guild.members.me.id, allow: [P.ViewChannel, P.Connect, P.SendMessages, P.EmbedLinks, P.ManageChannels, P.MoveMembers] },
