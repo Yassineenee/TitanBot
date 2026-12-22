@@ -20,6 +20,9 @@ const PERM_ROLLEN = [
   { sleutel: 'link', naam: '🔗 Link Perms', color: 0x3aa6ff, rechten: [] },
   { sleutel: 'ladies', naam: 'Ladies', color: 0xf5a3d0, rechten: [] },
   { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
+  // als: krijgt in de kanalen hetzelfde als die andere rol. apart: eigen groep in de ledenlijst.
+  { sleutel: 'vip', naam: '💎 VIP', color: 0x22d3ee, rechten: [], als: 'pic', apart: true },
+  { sleutel: 'og', naam: '👑 OG', color: 0xfacc15, rechten: [], als: 'pic', apart: true },
 ];
 
 const DRAADJES = [P.CreatePublicThreads, P.CreatePrivateThreads];
@@ -149,9 +152,9 @@ export default {
       if (rollen[sleutel]) stand.rollen[sleutel] = rollen[sleutel].id;
     }
     await deel('permrollen', 'rollen', 'Rollen met extra rechten', PERM_ROLLEN.map((r) => [r.naam, String(som(r.rechten))]), async () => {
-      for (const { sleutel, naam, color, rechten } of PERM_ROLLEN) {
+      for (const { sleutel, naam, color, rechten, apart } of PERM_ROLLEN) {
         if (rollen[sleutel] || (stand.rollen[sleutel] && !opnieuw('rollen'))) continue; // zelf verwijderd: niet terugzetten
-        rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, permissions: rechten.filter((bit) => botRechten.has(bit)), reason });
+        rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, hoist: Boolean(apart), permissions: rechten.filter((bit) => botRechten.has(bit)), reason });
         stand.rollen[sleutel] = rollen[sleutel].id;
         nieuw.push(`rol ${naam}`);
       }
@@ -199,7 +202,7 @@ export default {
           ? { id, allow: extra, deny }
           : { id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
         ...Object.entries(item.staff ?? {}).flatMap(([vanaf, allow]) => STAFF.slice(vanaf - 1).filter(({ sleutel }) => staff[sleutel]).map(({ sleutel }) => ({ id: staff[sleutel].id, allow }))),
-        ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
+        ...PERM_ROLLEN.filter(({ sleutel, als }) => item[als ?? sleutel] && rollen[sleutel]).map(({ sleutel, als }) => ({ id: rollen[sleutel].id, allow: item[als ?? sleutel] })),
       ];
     };
     // Discord weigert rechten die de bot zelf niet heeft. Die heeft iedereen dan ook niet, dus overslaan kan.
