@@ -3,6 +3,7 @@
 import { logEvent as logAuditEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { formatLogLine } from './logging/logEmbeds.js';
 import { logger } from './logger.js';
+import { vertaal } from '../nl.js';
 import { getFromDb, setInDb } from './database.js';
 
 const ACTION_TO_EVENT_TYPE = {
@@ -34,6 +35,9 @@ function buildModerationLogData(event) {
   if (event.target) {
     lines.push(formatLogLine('User', event.target));
   }
+  if (event.executor) {
+    lines.push(formatLogLine('Door', executorIdMatch ? `<@${executorIdMatch[1]}>` : event.executor));
+  }
   if (event.reason) {
     const reason = event.reason.length > 900
       ? `${event.reason.substring(0, 897)}...`
@@ -48,15 +52,17 @@ function buildModerationLogData(event) {
   }
 
   const meta = [];
+  const verberg = ['userId', 'moderatorId', 'warningNumber', 'warningId', 'channelId', 'messageId', 'requestedAmount', 'messageLength', 'permanent'];
+  const namen = { totalWarns: 'Aantal waarschuwingen', messageCount: 'Aantal berichten', durationMinutes: 'Minuten' };
   if (event.metadata) {
     Object.entries(event.metadata).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && key !== 'userId' && key !== 'moderatorId') {
-        meta.push([key.charAt(0).toUpperCase() + key.slice(1), String(value)]);
+      if (value !== undefined && value !== null && !verberg.includes(key)) {
+        meta.push([namen[key] ?? key.charAt(0).toUpperCase() + key.slice(1), String(value)]);
       }
     });
   }
 
-  const title = event.caseId ? `${event.action} · Case #${event.caseId}` : event.action;
+  const title = event.caseId ? `${vertaal(event.action)} · Zaak #${event.caseId}` : event.action;
 
   return {
     title,
