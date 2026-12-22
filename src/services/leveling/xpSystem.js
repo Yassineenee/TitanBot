@@ -131,7 +131,8 @@ async function sendLevelUpAnnouncement(guild, member, levelData, config) {
       .replace(/{xp}/g, levelData.xp)
       .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
 
-    await levelUpChannel.send(message).catch(error => {
+    const beloning = guild.roles.cache.get(config.roleRewards?.[levelData.level]);
+    await levelUpChannel.send(beloning ? `${message}\n🎁 Je krijgt nu **${beloning.name}**!` : message).catch(error => {
       logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {
