@@ -7,6 +7,7 @@ import { getServerCounters, updateCounter } from '../services/serverstatsService
 import { getGuildBirthdays, deleteBirthday } from '../utils/database.js';
 import { deleteUserLevelData } from '../services/leveling/leveling.js';
 import { boosterWeg } from '../services/boosts.js';
+import { logKick } from '../services/logkanalen.js';
 import { logger } from '../utils/logger.js';
 
 export default {
@@ -18,6 +19,7 @@ export default {
         const { guild, user } = member;
 
         await boosterWeg(member);
+        logKick(member); // wacht zelf even op het auditlogboek
         
         const welcomeConfig = await getWelcomeConfig(member.client, guild.id);
         

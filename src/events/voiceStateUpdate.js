@@ -8,6 +8,7 @@ import {
 import { sanitizeInput } from '../utils/validation.js';
 import { logger } from '../utils/logger.js';
 import { kanaalNaam, plaatsPaneel, ruimLegeKanalenOp, startRechten } from '../services/eigenKanaal.js';
+import { logSpraak } from '../services/logkanalen.js';
 import { handleMusicVoiceState } from '../services/music/musicVoiceState.js';
 
 const channelCreationCooldown = new Map();
@@ -23,6 +24,7 @@ export default {
     name: 'voiceStateUpdate',
     async execute(oldState, newState, client) {
         if (newState.member.user.bot) return;
+        logSpraak(oldState, newState).catch((error) => logger.warn(`Spraaklog mislukt: ${error.message}`));
 
         const guildId = newState.guild.id;
         const userId = newState.member.id;

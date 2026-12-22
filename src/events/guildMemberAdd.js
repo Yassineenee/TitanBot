@@ -7,6 +7,7 @@ import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
+import { poort } from '../services/verificatie.js';
 import { logger } from '../utils/logger.js';
 
 export default {
@@ -23,9 +24,9 @@ export default {
         
         const welcomeChannelId = welcomeConfig?.channelId;
 
-        // Bots krijgen geen welkomstbericht. Lukt de kaart niet, dan volgt het gewone bericht.
+        // Staat de verificatie aan, dan volgt de welkomst pas daarna. Bots krijgen er geen. Lukt de kaart niet, dan volgt het gewone bericht.
         const welkomKanaal = welcomeConfig?.enabled ? guild.channels.cache.get(welcomeChannelId) : null;
-        const klaar = user.bot || (welkomKanaal?.isTextBased() && await stuurWelkom(member, welkomKanaal, welcomeConfig.welcomePing));
+        const klaar = user.bot || Boolean(await poort(member.client, guild.id)) || (welkomKanaal?.isTextBased() && await stuurWelkom(member, welkomKanaal, welcomeConfig.welcomePing));
 
         if (!klaar && welcomeConfig?.enabled && welcomeChannelId) {
             const channel = guild.channels.cache.get(welcomeChannelId);

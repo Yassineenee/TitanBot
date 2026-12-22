@@ -15,6 +15,7 @@ import { isCommandEnabled } from '../services/commandAccessService.js';
 import { behandelBericht } from '../services/eigenKanaal.js';
 import { behandelBoost, boostBericht } from '../services/boosts.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
+import { rechtenOverzicht } from '../services/verificatie.js';
 import { behandelTellen } from '../services/telspel.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
@@ -32,10 +33,11 @@ export default {
         return;
       }
 
-      // Voorbeeld bekijken: ,test welkom of ,test boost (alleen beheerders)
-      const test = message.content.trim().toLowerCase().match(/^,test (welkom|boost)$/)?.[1];
+      // Voorbeeld bekijken: ,test welkom, ,test boost of ,test rechten (alleen beheerders)
+      const test = message.content.trim().toLowerCase().match(/^,test (welkom|boost|rechten)$/)?.[1];
       if (test && message.member?.permissions.has(PermissionFlagsBits.Administrator)) {
         if (test === 'welkom') await stuurWelkom(message.member, message.channel, false);
+        else if (test === 'rechten') await message.channel.send({ content: await rechtenOverzicht(client, message.guild), allowedMentions: { parse: [] } });
         else await message.channel.send({ ...boostBericht(message.member, 1), allowedMentions: { parse: [] } });
         return;
       }

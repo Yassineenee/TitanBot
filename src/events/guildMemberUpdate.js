@@ -1,6 +1,7 @@
 import { Events } from 'discord.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { boostGewijzigd } from '../services/boosts.js';
+import { logLidWijziging } from '../services/logkanalen.js';
 import { logger } from '../utils/logger.js';
 
 export default {
@@ -12,6 +13,7 @@ export default {
       if (!newMember.guild) return;
 
       await boostGewijzigd(oldMember, newMember);
+      await logLidWijziging(oldMember, newMember);
 
       if (oldMember.nickname !== newMember.nickname) {
         await logEvent({
