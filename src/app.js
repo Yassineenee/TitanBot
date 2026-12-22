@@ -14,6 +14,7 @@ import { checkGiveaways } from './services/giveawayService.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
 import { initializeMusic } from './services/music/riffySetup.js';
+import { geefSpraakXp, kiesWeekwinnaars } from './services/beloningen.js';
 import { stopActiviteit } from './services/activiteit.js';
 import { shutdownMusic } from './services/music/playerHandler.js';
 import { activeerNederlands } from './nl.js';
@@ -254,6 +255,8 @@ class TitanBot extends Client {
   setupCronJobs() {
     cron.schedule('0 6 * * *', runSafeTask('birthday_check', () => checkBirthdays(this)));
     cron.schedule('* * * * *', runSafeTask('giveaway_check', () => checkGiveaways(this)));
+    cron.schedule('*/5 * * * *', runSafeTask('voice_xp', () => geefSpraakXp(this)));
+    cron.schedule('7 * * * *', runSafeTask('week_winner', () => kiesWeekwinnaars(this)));
     cron.schedule('*/15 * * * *', runSafeTask('counter_update', () => this.updateAllCounters()));
   }
 
