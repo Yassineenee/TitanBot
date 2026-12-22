@@ -7,6 +7,7 @@ import { eigenRolIds } from '../../services/boosts.js';
 import { KLEUREN, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
+import { getLevelingConfig, saveLevelingConfig } from '../../services/leveling/leveling.js';
 import { commandoLijst } from '../../services/kommaCommandos.js';
 import { bewaarStaff, STAFF, staffRechten } from '../../services/staff.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
@@ -25,6 +26,9 @@ const PERM_ROLLEN = [
   { sleutel: 'vip', naam: '💎 VIP', color: 0x22d3ee, rechten: [], als: 'pic', apart: true },
   { sleutel: 'og', naam: '👑 OG', color: 0xfacc15, rechten: [], als: 'pic', apart: true },
 ];
+
+// Vanaf dit level krijgt iemand de rol vanzelf.
+const LEVELROLLEN = { 10: 'pic', 20: 'link', 30: 'vc' };
 
 const DRAADJES = [P.CreatePublicThreads, P.CreatePrivateThreads];
 const BESTANDEN = { deny: [P.AttachFiles], pic: [P.AttachFiles] };
@@ -166,6 +170,14 @@ export default {
       if (mod && !verdiend.every((bit) => mod.permissions.has(bit))) await mod.setPermissions(mod.permissions.add(...verdiend), reason);
       const iedereen = guild.roles.everyone;
       if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), reason);
+    });
+
+    // Wie actief is, verdient vanzelf extra rechten.
+    await deel('levelrollen', 'rollen', 'Levelrollen', Object.entries(LEVELROLLEN), async () => {
+      const config = await getLevelingConfig(client, guild.id);
+      const beloningen = { ...config.roleRewards };
+      for (const [level, sleutel] of Object.entries(LEVELROLLEN)) if (rollen[sleutel]) beloningen[level] ??= rollen[sleutel].id;
+      await saveLevelingConfig(client, guild.id, { ...config, roleRewards: beloningen });
     });
 
     // De vier staffrollen. De oude rol Moderator zat alleen op de bot en wordt de rol van de bot zelf.
