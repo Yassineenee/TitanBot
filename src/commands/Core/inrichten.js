@@ -2,7 +2,9 @@ import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilde
 import { getConfiguration, initializeJoinToCreate } from '../../services/joinToCreateService.js';
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
-import { getGuildConfig } from '../../services/config/guildConfig.js';
+import { eigenRolIds } from '../../services/boosts.js';
+import { ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
 import { logger } from '../../utils/logger.js';
 
@@ -12,6 +14,7 @@ const { GuildText: TEXT, GuildVoice: VOICE, GuildCategory: CATEGORY } = ChannelT
 const PERM_ROLLEN = [
   { sleutel: 'pic', naam: '📸 Pic Perms', color: 0xf5a623, rechten: [] },
   { sleutel: 'link', naam: '🔗 Link Perms', color: 0x3aa6ff, rechten: [] },
+  { sleutel: 'ladies', naam: 'Ladies', color: 0xf5a3d0, rechten: [] },
   { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
 ];
 
@@ -31,7 +34,7 @@ const INDELING = [
     { emoji: '🌴', naam: 'welkom', topic: 'Nieuwe leden worden hier begroet.', ...LEZEN },
     { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', ...LEZEN },
     { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN },
-    { emoji: '🎨', naam: 'rollen', topic: 'Uitleg over de rollen in deze server.', ...LEZEN },
+    { emoji: '🎨', naam: 'rollen', topic: 'Kies hier je meldingen en je naamkleur.', ...LEZEN },
     { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
   ] },
   { naam: '» Algemeen', oud: 'Text Channels', kanalen: [
@@ -44,7 +47,7 @@ const INDELING = [
     { emoji: '🦊', naam: 'owo', oud: 'casino', topic: 'Speel hier met de OwO-bot, bijvoorbeeld: owo hunt', owo: true },
     { emoji: '🧮', naam: 'tellen', topic: 'Tel om de beurt: de een zegt 1, de ander 2. Dubbel tellen of een fout getal? Dan begint het opnieuw bij 1.', deny: [P.AttachFiles, P.EmbedLinks, ...DRAADJES] },
   ] },
-  { naam: '» Support', kanalen: [{ emoji: '🛟', naam: 'support', topic: 'Hulp nodig? Open een ticket met de knop.', ...LEZEN }] },
+  { naam: '» Support', kanalen: [{ emoji: '🛟', naam: 'support', topic: 'Hulp nodig? Kies een onderwerp in het menu.', ...LEZEN }] },
   { naam: '» Voice', oud: 'Voice Channels', kanalen: [
     { emoji: '🌙', naam: 'afk', type: VOICE, deny: [P.Speak, P.SendMessages] },
     { emoji: '🎧', naam: 'lounge', oud: 'General', type: VOICE, ...BESTANDEN },
@@ -195,6 +198,21 @@ export default {
         await initializeJoinToCreate(client, guild.id, channel.id, {
           nameTemplate: "🔊 {display_name}'s kanaal", userLimit: 0, bitrate: 64000, categoryId: channel.parentId,
         });
+      }
+    });
+
+    await koppel('Rollenmenu', async () => {
+      gemaakt += await zorgVoorMenurollen(client, guild);
+      await ordenRollen(client, guild, (modRole && guild.roles.cache.get(modRole)) ?? bot.roles.highest, await eigenRolIds(client, guild.id));
+      const sleutel = `guild:${guild.id}:rollenpaneel`;
+      if (result.rollen) await client.db.set(sleutel, (await plaatsOfVernieuw(result.rollen, await client.db.get(sleutel, null), rollenPaneel())).id);
+    });
+    await koppel('Ticketmenu', async () => {
+      const config = await getGuildConfig(client, guild.id);
+      if (!result.support) return;
+      const bericht = await plaatsOfVernieuw(result.support, config.ticketPanelChannelId === result.support.id && config.ticketPanelMessageId, ticketPaneel());
+      if (config.ticketPanelMessageId !== bericht.id) {
+        await setGuildConfig(client, guild.id, { ...config, ticketPanelChannelId: result.support.id, ticketPanelMessageId: bericht.id });
       }
     });
 
