@@ -1,4 +1,4 @@
-import { Events } from 'discord.js';
+import { Events, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../utils/logger.js';
 import { getLevelingConfig, getUserLevelData } from '../services/leveling/leveling.js';
 import { addXp } from '../services/leveling/xpSystem.js';
@@ -13,6 +13,8 @@ import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abusePr
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
 import { behandelBericht } from '../services/eigenKanaal.js';
+import { behandelBoost, boostBericht } from '../services/boosts.js';
+import { stuurWelkom } from '../services/welkomstkaart.js';
 import { behandelTellen } from '../services/telspel.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
@@ -25,6 +27,18 @@ export default {
       if (message.author.bot || !message.guild) return;
 
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
+
+      if (await behandelBoost(message, client)) {
+        return;
+      }
+
+      // Voorbeeld bekijken: ,test welkom of ,test boost (alleen beheerders)
+      const test = message.content.trim().toLowerCase().match(/^,test (welkom|boost)$/)?.[1];
+      if (test && message.member?.permissions.has(PermissionFlagsBits.Administrator)) {
+        if (test === 'welkom') await stuurWelkom(message.member, message.channel, false);
+        else await message.channel.send({ ...boostBericht(message.member, 1), allowedMentions: { parse: [] } });
+        return;
+      }
 
       if (await behandelBericht(message, client)) {
         return;
