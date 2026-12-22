@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger.js';
 import { WarningService } from '../../services/moderation/warningService.js';
 import { ModerationService } from '../../services/moderation/moderationService.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
+import { strafNaWarn } from '../../services/beloningen.js';
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 export default {
     data: new SlashCommandBuilder()
@@ -96,11 +97,13 @@ export default {
             }
         });
 
+        const gevolg = await strafNaWarn(interaction.guild, member);
+
         await InteractionHelper.safeEditReply(interaction, {
             embeds: [
                 successEmbed(
                     `⚠️ **Warned** ${target.tag}`,
-                    `**Reason:** ${reason}\n**Total Warns:** ${totalCount}`,
+                    `**Reason:** ${reason}\n**Total Warns:** ${totalCount}\n${gevolg}`,
                 ),
             ],
         });
