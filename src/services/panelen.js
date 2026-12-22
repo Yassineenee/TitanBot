@@ -15,6 +15,7 @@ export const MELDINGEN = [
   { naam: 'Aankondigingen', emoji: '📣' },
   { naam: 'Events', emoji: '📅' },
   { naam: 'Giveaways', emoji: '🎁' },
+  { naam: 'Gaming', emoji: '🎮' },
 ];
 export const KLEUREN = [
   { naam: 'Rood', emoji: '🔴', kleur: 0xed4245 }, { naam: 'Oranje', emoji: '🟠', kleur: 0xf0883e },

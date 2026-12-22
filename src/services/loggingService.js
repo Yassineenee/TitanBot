@@ -2,6 +2,7 @@
 
 import { ChannelType } from 'discord.js';
 import { getGuildConfig, updateGuildConfig } from './config/guildConfig.js';
+import { logkanaalVoor, onthoud } from './logkanalen.js';
 import { logger } from '../utils/logger.js';
 import {
   appendContentSection,
@@ -227,7 +228,8 @@ export async function logEvent({
       return null;
     }
 
-    const logChannelId = getLogChannelForEvent(config, eventType, overrideChannelId);
+    onthoud(guildId, eventType, data?.userId);
+    const logChannelId = overrideChannelId ?? await logkanaalVoor(client, guild, eventType) ?? getLogChannelForEvent(config, eventType);
     if (!logChannelId) {
       return null;
     }
