@@ -1,4 +1,4 @@
-// Bedieningspaneel voor tijdelijke spraakkanalen: de eigenaar regelt zijn eigen kanaal met knoppen.
+// Tijdelijke spraakkanalen: de eigenaar regelt zijn eigen kanaal met knoppen of met ,vc-commando's.
 import {
   ActionRowBuilder, ButtonBuilder, ButtonStyle, LabelBuilder, MessageFlags, ModalBuilder,
   PermissionFlagsBits as P, TextInputBuilder, TextInputStyle, UserSelectMenuBuilder,
@@ -40,6 +40,7 @@ export function bouwPaneel(channel, ownerId) {
   const embed = createEmbed({
     title: 'Jouw spraakkanaal',
     description: 'Met deze knoppen regel je het kanaal. Alleen de eigenaar kan ze gebruiken.\n'
+      + 'Typen kan ook, bijvoorbeeld `,vc lock`. Alle commando\'s zie je met `,vc help`.\n'
       + 'Is de eigenaar weg? Dan kan iemand in het kanaal het overnemen met **Claimen**.',
     fields: [
       { name: 'Eigenaar', value: `<@${ownerId}>`, inline: true },
@@ -52,7 +53,7 @@ export function bouwPaneel(channel, ownerId) {
     .setCustomId(`ek:${id}`)
     .setEmoji(label[id]?.[0] ?? emoji)
     .setLabel(label[id]?.[1] ?? text)
-    .setStyle(id === 'kick' ? ButtonStyle.Danger : ButtonStyle.Secondary));
+    .setStyle(ButtonStyle.Secondary));
   return {
     embeds: [embed],
     components: [0, 4].map((start) => new ActionRowBuilder().addComponents(buttons.slice(start, start + 4))),
@@ -60,7 +61,12 @@ export function bouwPaneel(channel, ownerId) {
 }
 
 export async function plaatsPaneel(channel, ownerId) {
-  await channel.send({ content: `<@${ownerId}>`, ...bouwPaneel(channel, ownerId), allowedMentions: { users: [ownerId] } });
+  const paneel = await channel.send({ content: `<@${ownerId}>`, ...bouwPaneel(channel, ownerId), allowedMentions: { users: [ownerId] } });
+  // Onthoud het bericht, zodat ook de ,vc-commando's het paneel kunnen bijwerken.
+  const config = await getJoinToCreateConfig(channel.client, channel.guild.id);
+  if (!config.temporaryChannels[channel.id]) return;
+  config.temporaryChannels[channel.id].paneelId = paneel.id;
+  await saveJoinToCreateConfig(channel.client, channel.guild.id, config);
 }
 
 /** Ruimt lege kanalen op die zijn blijven staan, bijvoorbeeld na een herstart van de bot. */
@@ -108,8 +114,90 @@ async function controleer(interaction, client, actie) {
   return { channel, info };
 }
 
-const vernieuw = (interaction, channel, ownerId) => interaction.message?.edit(bouwPaneel(channel, ownerId))
-  .catch((error) => logger.warn(`Paneel bijwerken mislukt: ${error.message}`));
+const vernieuw = (channel, berichtId, ownerId) => (berichtId
+  ? channel.messages.edit(berichtId, bouwPaneel(channel, ownerId)).catch((error) => logger.warn(`Paneel bijwerken mislukt: ${error.message}`))
+  : null);
+
+/** Zet het slot of verbergen aan of uit. */
+async function zetToegang(channel, actie, aan) {
+  const naam = actie === 'slot' ? 'Connect' : 'ViewChannel';
+  if (aan) {
+    // Wie al in het kanaal zit, houdt toegang.
+    for (const member of channel.members.values()) {
+      if (!member.user.bot) await channel.permissionOverwrites.edit(member.id, { ViewChannel: true, Connect: true });
+    }
+  }
+  await channel.permissionOverwrites.edit(channel.guild.id, { [naam]: aan ? false : null });
+  return actie === 'slot'
+    ? (aan ? '🔒 Het kanaal is op slot. Gebruik **Toelaten** of `,vc permit` om iemand binnen te laten.' : '🔓 Iedereen kan er weer in.')
+    : (aan ? '👻 Het kanaal is verborgen voor anderen.' : '👁️ Iedereen kan het kanaal weer zien.');
+}
+
+async function hernoem(channel, invoer) {
+  const naam = invoer.replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (!naam) return 'Vul een naam in.';
+  const recent = (hernoemd.get(channel.id) ?? []).filter((time) => Date.now() - time < HERNOEM_VENSTER_MS);
+  if (recent.length >= 2) {
+    const over = Math.ceil((recent[0] + HERNOEM_VENSTER_MS - Date.now()) / 60_000);
+    return `Discord staat maar 2 nieuwe namen per 10 minuten toe. Probeer het over ${over} min. opnieuw.`;
+  }
+  hernoemd.set(channel.id, [...recent, Date.now()]);
+  setTimeout(() => hernoemd.delete(channel.id), HERNOEM_VENSTER_MS * 2).unref();
+  await channel.setName(naam);
+  return '✏️ De naam is aangepast.';
+}
+
+async function zetLimiet(channel, invoer) {
+  if (!/^\d{1,2}$/.test(invoer.trim())) return 'Vul een getal in van 0 tot 99.';
+  const limiet = Number(invoer);
+  await channel.setUserLimit(limiet);
+  return limiet ? `👥 Er kunnen nu maximaal ${limiet} leden in.` : '👥 Er is geen limiet meer.';
+}
+
+async function claim(client, channel, info, userId) {
+  if (info.ownerId === userId) return { tekst: 'Dit kanaal is al van jou.' };
+  if (!channel.members.has(userId)) return { tekst: 'Ga eerst zelf in het spraakkanaal zitten.' };
+  if (channel.members.has(info.ownerId)) return { tekst: `De eigenaar (<@${info.ownerId}>) is er nog, dus je kunt het kanaal niet overnemen.` };
+  const gelukt = await zetEigenaar(client, channel, info.ownerId, userId);
+  return gelukt
+    ? { tekst: '🙋 Dit kanaal is nu van jou.', ownerId: userId }
+    : { tekst: 'Overnemen is niet gelukt. Probeer het opnieuw.' };
+}
+
+/** Toelaten, kicken of overdragen voor een of meer leden. */
+async function metLeden(client, channel, actie, userIds, ownerId, doorId) {
+  const goed = [];
+  const fout = [];
+  for (const id of userIds) {
+    const member = await channel.guild.members.fetch(id).catch(() => null);
+    if (!member) { fout.push(`<@${id}> zit niet in de server`); continue; }
+    if (actie === 'toelaten') {
+      await channel.permissionOverwrites.edit(id, { ViewChannel: true, Connect: true });
+      goed.push(id);
+    } else if (actie === 'kick') {
+      if (id === ownerId || id === doorId) { fout.push('de eigenaar of jezelf kun je niet kicken'); continue; }
+      if (id === client.user.id || member.permissions.has(P.MoveMembers) || member.permissions.has(P.KickMembers)) {
+        fout.push(`<@${id}> hoort bij het team`); continue;
+      }
+      await channel.permissionOverwrites.edit(id, { Connect: false });
+      if (member.voice.channelId === channel.id) await member.voice.disconnect('Gekickt door de eigenaar van het kanaal');
+      goed.push(id);
+    } else if (member.user.bot || !channel.members.has(id)) {
+      fout.push(`<@${id}> moet eerst in het spraakkanaal zitten`);
+    } else if (await zetEigenaar(client, channel, ownerId, id)) {
+      ownerId = id;
+      goed.push(id);
+    } else fout.push('opslaan is mislukt');
+  }
+  const namen = goed.map((id) => `<@${id}>`).join(', ');
+  const klaar = {
+    toelaten: `✅ ${namen} mag erin.`,
+    kick: `🚫 ${namen} is eruit gezet en kan niet terugkomen. Met **Toelaten** of \`,vc permit\` draai je dat terug.`,
+    overdragen: `👑 ${namen} is nu de eigenaar.`,
+  };
+  const tekst = [goed.length ? klaar[actie] : null, fout.length ? `Niet gelukt: ${fout.join('; ')}.` : null].filter(Boolean).join('\n');
+  return { tekst, ownerId };
+}
 
 const tekstModal = (id, titel, label, options) => {
   const input = new TextInputBuilder().setCustomId('waarde').setStyle(TextInputStyle.Short).setRequired(true)
@@ -156,32 +244,17 @@ export async function behandelKnop(interaction, client, [actie]) {
     }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    if (actie === 'slot' || actie === 'verberg') {
-      const [bit, naam] = actie === 'slot' ? [P.Connect, 'Connect'] : [P.ViewChannel, 'ViewChannel'];
-      const aan = !geweigerd(channel, bit);
-      if (aan) {
-        // Wie al in het kanaal zit, houdt toegang.
-        for (const member of channel.members.values()) {
-          if (!member.user.bot) await channel.permissionOverwrites.edit(member.id, { ViewChannel: true, Connect: true });
-        }
-      }
-      await channel.permissionOverwrites.edit(channel.guild.id, { [naam]: aan ? false : null });
-      await vernieuw(interaction, channel, info.ownerId);
-      const tekst = actie === 'slot'
-        ? (aan ? '🔒 Het kanaal is op slot. Gebruik **Toelaten** om iemand binnen te laten.' : '🔓 Iedereen kan er weer in.')
-        : (aan ? '👻 Het kanaal is verborgen voor anderen.' : '👁️ Iedereen kan het kanaal weer zien.');
-      await antwoord(interaction, tekst);
-      return;
-    }
-
+    let { ownerId } = info;
+    let tekst;
     if (actie === 'claim') {
-      if (info.ownerId === interaction.user.id) return void await antwoord(interaction, 'Dit kanaal is al van jou.');
-      if (!channel.members.has(interaction.user.id)) return void await antwoord(interaction, 'Ga eerst zelf in het spraakkanaal zitten.');
-      if (channel.members.has(info.ownerId)) return void await antwoord(interaction, `De eigenaar (<@${info.ownerId}>) is er nog, dus je kunt het kanaal niet overnemen.`);
-      const gelukt = await zetEigenaar(client, channel, info.ownerId, interaction.user.id);
-      if (gelukt) await vernieuw(interaction, channel, interaction.user.id);
-      await antwoord(interaction, gelukt ? '🙋 Dit kanaal is nu van jou.' : 'Overnemen is niet gelukt. Probeer het opnieuw.');
-    }
+      const uitkomst = await claim(client, channel, info, interaction.user.id);
+      tekst = uitkomst.tekst;
+      ownerId = uitkomst.ownerId ?? ownerId;
+    } else if (actie === 'slot' || actie === 'verberg') {
+      tekst = await zetToegang(channel, actie, !geweigerd(channel, actie === 'slot' ? P.Connect : P.ViewChannel));
+    } else return;
+    await vernieuw(channel, interaction.message?.id, ownerId);
+    await antwoord(interaction, tekst);
   });
 }
 
@@ -190,57 +263,95 @@ export async function behandelModal(interaction, client, [actie]) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const doel = await controleer(interaction, client, actie);
     if (!doel) return;
-    const { channel, guild } = interaction;
+    const { channel } = interaction;
     let { ownerId } = doel.info;
     let tekst;
-
-    if (actie === 'naam') {
-      const naam = interaction.fields.getTextInputValue('waarde').replace(/\s+/g, ' ').trim();
-      const recent = (hernoemd.get(channel.id) ?? []).filter((time) => Date.now() - time < HERNOEM_VENSTER_MS);
-      if (!naam) return void await antwoord(interaction, 'Vul een naam in.');
-      if (recent.length >= 2) {
-        const over = Math.ceil((recent[0] + HERNOEM_VENSTER_MS - Date.now()) / 60_000);
-        return void await antwoord(interaction, `Discord staat maar 2 nieuwe namen per 10 minuten toe. Probeer het over ${over} min. opnieuw.`);
-      }
-      hernoemd.set(channel.id, [...recent, Date.now()]);
-      setTimeout(() => hernoemd.delete(channel.id), HERNOEM_VENSTER_MS * 2).unref();
-      await channel.setName(naam);
-      tekst = '✏️ De naam is aangepast.';
-    } else if (actie === 'limiet') {
-      const invoer = interaction.fields.getTextInputValue('waarde').trim();
-      if (!/^\d{1,2}$/.test(invoer)) return void await antwoord(interaction, 'Vul een getal in van 0 tot 99.');
-      await channel.setUserLimit(Number(invoer));
-      tekst = Number(invoer) ? `👥 Er kunnen nu maximaal ${Number(invoer)} leden in.` : '👥 Er is geen limiet meer.';
-    } else {
-      const gekozen = [...interaction.fields.getSelectedUsers('leden').values()];
-      const goed = [];
-      const fout = [];
-      for (const user of gekozen) {
-        const member = await guild.members.fetch(user.id).catch(() => null);
-        if (!member) { fout.push(`<@${user.id}> zit niet in de server`); continue; }
-        if (actie === 'toelaten') {
-          await channel.permissionOverwrites.edit(member.id, { ViewChannel: true, Connect: true });
-          goed.push(member);
-        } else if (actie === 'kick') {
-          if (member.id === ownerId || member.id === interaction.user.id) { fout.push('de eigenaar of jezelf kun je niet kicken'); continue; }
-          if (member.id === client.user.id || member.permissions.has(P.MoveMembers) || member.permissions.has(P.KickMembers)) {
-            fout.push(`<@${member.id}> hoort bij het team`); continue;
-          }
-          await channel.permissionOverwrites.edit(member.id, { Connect: false });
-          if (member.voice.channelId === channel.id) await member.voice.disconnect('Gekickt door de eigenaar van het kanaal');
-          goed.push(member);
-        } else if (member.user.bot || !channel.members.has(member.id)) {
-          fout.push(`<@${member.id}> moet eerst in het spraakkanaal zitten`);
-        } else if (await zetEigenaar(client, channel, ownerId, member.id)) {
-          ownerId = member.id;
-          goed.push(member);
-        } else fout.push('opslaan is mislukt');
-      }
-      const namen = goed.map((member) => `<@${member.id}>`).join(', ');
-      const klaar = { toelaten: `✅ ${namen} mag erin.`, kick: `🚫 ${namen} is eruit gezet en kan niet terugkomen. Met **Toelaten** draai je dat terug.`, overdragen: `👑 ${namen} is nu de eigenaar.` };
-      tekst = [goed.length ? klaar[actie] : null, fout.length ? `Niet gelukt: ${fout.join('; ')}.` : null].filter(Boolean).join('\n');
+    if (actie === 'naam') tekst = await hernoem(channel, interaction.fields.getTextInputValue('waarde'));
+    else if (actie === 'limiet') tekst = await zetLimiet(channel, interaction.fields.getTextInputValue('waarde'));
+    else {
+      const ids = [...interaction.fields.getSelectedUsers('leden').keys()];
+      ({ tekst, ownerId } = await metLeden(client, channel, actie, ids, ownerId, interaction.user.id));
     }
-    await vernieuw(interaction, channel, ownerId);
+    await vernieuw(channel, interaction.message?.id, ownerId);
     await antwoord(interaction, tekst);
   });
+}
+
+// ---- Commando's: ,vc lock, ,vc permit @naam enzovoort ----
+
+const COMMANDOS = {
+  lock: 'slot', slot: 'slot', unlock: 'open', open: 'open',
+  hide: 'verberg', verberg: 'verberg', unhide: 'toon', show: 'toon', toon: 'toon',
+  permit: 'toelaten', allow: 'toelaten', toelaten: 'toelaten',
+  kick: 'kick', reject: 'kick', ban: 'kick',
+  name: 'naam', rename: 'naam', naam: 'naam', limit: 'limiet', limiet: 'limiet',
+  transfer: 'overdragen', overdragen: 'overdragen', claim: 'claim', help: 'help',
+};
+
+const HULP = [
+  '`,vc lock` / `,vc unlock` - op slot of weer open',
+  '`,vc hide` / `,vc unhide` - verbergen of weer tonen',
+  '`,vc permit @naam` - iemand toelaten',
+  '`,vc kick @naam` - iemand eruit zetten en blokkeren',
+  '`,vc name Nieuwe naam` - kanaal hernoemen',
+  '`,vc limit 5` - ledenlimiet, 0 is geen limiet',
+  '`,vc transfer @naam` - iemand anders eigenaar maken',
+  '`,vc claim` - overnemen als de eigenaar weg is',
+].join('\n');
+
+/** Zoekt leden op vermelding, id of exacte naam. */
+function zoekLeden(guild, invoer) {
+  const ids = [...invoer.matchAll(/<@!?(\d{17,20})>|(?<!\S)(\d{17,20})(?!\S)/g)].map((match) => match[1] ?? match[2]);
+  if (ids.length) return [...new Set(ids)].slice(0, 10);
+  const naam = invoer.replace(/^@/, '').trim().toLowerCase();
+  if (!naam) return [];
+  const gevonden = guild.members.cache.filter((member) => [member.user.username, member.user.globalName, member.displayName]
+    .some((value) => value?.toLowerCase() === naam));
+  return gevonden.size === 1 ? [gevonden.first().id] : [];
+}
+
+/** Verwerkt een bericht dat met ,vc begint. Geeft true terug als het bericht is afgehandeld. */
+export async function behandelBericht(message, client) {
+  const match = message.content.match(/^,\s?vc(?:\s+(\S+)(?:\s+([\s\S]*))?)?\s*$/i);
+  if (!match) return false;
+  const actie = COMMANDOS[(match[1] ?? 'help').toLowerCase()];
+  const invoer = (match[2] ?? '').trim();
+  const zeg = (content) => message.reply({ content, allowedMentions: { parse: [], repliedUser: false } })
+    .catch((error) => logger.warn(`Antwoord op ,vc mislukt: ${error.message}`));
+
+  try {
+    if (!actie) return await zeg('Dat commando ken ik niet. Typ `,vc help` voor de lijst.'), true;
+    if (actie === 'help') return await zeg(`**Commando's voor je eigen spraakkanaal**\n${HULP}`), true;
+
+    const { guild, member } = message;
+    const channel = member?.voice.channel;
+    const info = channel ? await getTemporaryChannelInfo(client, guild.id, channel.id) : null;
+    if (!info) return await zeg('Ga eerst in je eigen spraakkanaal zitten. Dat maak je met **➕・nieuw kanaal**.'), true;
+    if (actie !== 'claim' && info.ownerId !== member.id && !member.permissions.has(P.ManageChannels)) {
+      return await zeg(`Alleen de eigenaar (<@${info.ownerId}>) kan dit kanaal bedienen.`), true;
+    }
+
+    let { ownerId } = info;
+    let tekst;
+    if (actie === 'slot' || actie === 'open') tekst = await zetToegang(channel, 'slot', actie === 'slot');
+    else if (actie === 'verberg' || actie === 'toon') tekst = await zetToegang(channel, 'verberg', actie === 'verberg');
+    else if (actie === 'naam') tekst = await hernoem(channel, invoer);
+    else if (actie === 'limiet') tekst = await zetLimiet(channel, invoer);
+    else if (actie === 'claim') {
+      const uitkomst = await claim(client, channel, info, member.id);
+      tekst = uitkomst.tekst;
+      ownerId = uitkomst.ownerId ?? ownerId;
+    } else {
+      const ids = zoekLeden(guild, invoer);
+      if (!ids.length) return await zeg(`Wie bedoel je? Vermeld iemand, bijvoorbeeld \`,vc ${match[1].toLowerCase()} @naam\`.`), true;
+      if (actie === 'overdragen' && ids.length > 1) return await zeg('Je kunt het kanaal aan één persoon overdragen.'), true;
+      ({ tekst, ownerId } = await metLeden(client, channel, actie, ids, ownerId, member.id));
+    }
+    await vernieuw(channel, info.paneelId, ownerId);
+    await zeg(tekst);
+  } catch (error) {
+    logger.error(',vc-commando mislukt:', error);
+    await zeg('Dat is niet gelukt. Controleer of ik de rechten Kanalen beheren, Rollen beheren en Leden verplaatsen heb.');
+  }
+  return true;
 }
