@@ -4,7 +4,8 @@ import { getConfiguration, initializeJoinToCreate } from '../../services/joinToC
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { eigenRolIds } from '../../services/boosts.js';
-import { KLEUREN, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { KLEUREN, kleurRollen, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { kanGlimmen, kleurenVoor, STIJLEN } from '../../services/rolstijl.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
 import { getLevelingConfig, saveLevelingConfig } from '../../services/leveling/leveling.js';
@@ -359,6 +360,30 @@ export default {
       const sleutel = `guild:${guild.id}:rollenpaneel`;
       if (result.rollen) await client.db.set(sleutel, (await plaatsOfVernieuw(result.rollen, await client.db.get(sleutel, null), rollenPaneel())).id);
     });
+    // Glimmende kleuren, per rol bijgehouden: een kleur die iemand later zelf kiest, blijft staan.
+    if (meedoen('rollen')) {
+      const kleurIds = await kleurRollen(client, guild.id);
+      const booster = guild.roles.cache.find((r) => r.tags?.premiumSubscriberRole);
+      const wie = { ...staff, ...rollen, lid, booster, bot: mod, ...Object.fromEntries(Object.entries(kleurIds).map(([naam, id]) => [naam, guild.roles.cache.get(id)])) };
+      let aantal = 0;
+      for (const [sleutel, stijl] of Object.entries(STIJLEN)) {
+        const role = wie[sleutel];
+        if (!role) continue;
+        const colors = kleurenVoor(guild, stijl);
+        const hash = vingerafdruk([role.id, colors]);
+        if (!opnieuw('rollen') && stand.delen[`stijl:${sleutel}`] === hash) continue;
+        try {
+          if (!beginpunt || opnieuw('rollen')) { await role.edit({ colors, reason }); aantal++; }
+          stand.delen[`stijl:${sleutel}`] = hash;
+        } catch (error) {
+          mislukt(`Kleur van ${role.name}`, error);
+        }
+      }
+      if (aantal) {
+        gewijzigd.push(`${kanGlimmen(guild) ? 'Glimmende kleuren' : 'Kleuren'} voor ${aantal} rollen`);
+        await ordenRollen(client, guild, mod ?? bot.roles.highest, await eigenRolIds(client, guild.id)).catch((error) => mislukt('Volgorde van de rollen', error));
+      }
+    }
     if (result.support) {
       await deel('tickets', 'tickets', 'Ticketmenu', [ticketPaneel().components, result.support.id], async () => {
         const config = await getGuildConfig(client, guild.id);
