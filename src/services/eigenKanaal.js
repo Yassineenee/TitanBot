@@ -294,7 +294,7 @@ const COMMANDOS = {
   transfer: 'overdragen', overdragen: 'overdragen', claim: 'claim', help: 'help',
 };
 
-const HULP = [
+export const HULP = [
   '`,vc lock` / `,vc unlock` - op slot of weer open',
   '`,vc hide` / `,vc unhide` - verbergen of weer tonen',
   '`,vc permit @naam` - iemand toelaten',

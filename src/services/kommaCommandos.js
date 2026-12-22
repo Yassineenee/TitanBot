@@ -5,7 +5,8 @@ import { getPrefixRestriction } from '../config/commands/prefixRestrictions.js';
 import { getCommandDefaultPermissions, memberMeetsCommandPermissions } from '../utils/permissionGuard.js';
 import { supportsPrefixExecution } from '../utils/messageAdapter.js';
 import { isCommandEnabled } from './commandAccessService.js';
-import { magStaffCommando, STAFF_ALIAS, STAFF_COMMANDOS, staffNiveau, voerStaffCommando, zoekLid } from './staff.js';
+import { HULP } from './eigenKanaal.js';
+import { EIGENAAR, magStaffCommando, niveauVan, STAFF, staffRollen, STAFF_ALIAS, STAFF_COMMANDOS, staffNiveau, voerStaffCommando, zoekLid } from './staff.js';
 import { vertaalCommando } from '../nl.js';
 import { logger } from '../utils/logger.js';
 
@@ -25,7 +26,8 @@ const OPTIE_NAMEN = {
   levels: 'aantal', city: 'plaats', expression: 'som', timezone: 'tijdzone', number: 'nummer', task: 'taak', query: 'zoekterm',
   word: 'woord', term: 'term', month: 'maand', day: 'dag', type: 'soort', notation: 'dobbelstenen', color: 'kleur', url: 'link',
   custom: 'naam', name: 'naam', list_id: 'lijst-id', option1: 'keuze 1', option2: 'keuze 2', minutes: 'minuten', seconds: 'seconden', title: 'titel', item_id: 'artikel', quantity: 'aantal', anonymous: 'anoniem',
-  scope: 'soort', filter: 'soort', limit: 'aantal', delete_days: 'dagen', question: 'vraag', from: 'van', to: 'naar', start: 'begin',
+  scope: 'soort', filter: 'soort', limit: 'aantal', delete_days: 'dagen', question: 'vraag', from: 'van', to: 'naar', start: 'begin', mention: 'vermelden', destination: 'soort',
+  disable: 'wissen', channel_type: 'kanaalsoort', category: 'categorie', 'counter-id': 'teller-id',
 };
 const OMSCHRIJVING = {
   target: 'Om wie gaat het? Mag ook een ID of de precieze naam zijn', user: 'Om wie gaat het? Mag ook een ID of de precieze naam zijn',
@@ -84,7 +86,7 @@ const mag = async (command, member, guildConfig) => await magStaffCommando(membe
 // ---- Uitleg ----
 
 const toon = (optie) => {
-  const naam = OPTIE_NAMEN[optie.name] ?? optie.name;
+  const naam = optie.name === 'target' && optie.type === 3 ? 'naam-of-ID' : OPTIE_NAMEN[optie.name] ?? optie.name;
   return optie.required ? naam : `[${naam}]`;
 };
 
@@ -158,6 +160,44 @@ async function overzicht(client, member, guildConfig) {
     .addFields(GROEPEN.map(([titel], i) => ({ name: titel, value: toonLijst(lijsten[i], ',') })).filter((f) => f.value));
   if (slash.length) embed.addFields({ name: '/ Alleen met een schuine streep', value: toonLijst(slash, '/') });
   return { embeds: [embed] };
+}
+
+/** Alles bij elkaar voor het kanaal van de eigenaar: per groep een embed, met uitleg per commando. */
+export async function commandoLijst(client, guild) {
+  const ids = await staffRollen(client, guild.id);
+  const rolNaam = (niveau) => (niveau >= EIGENAAR ? 'Alleen jij' : `Vanaf ${guild.roles.cache.get(ids[STAFF[niveau - 1].sleutel])?.name ?? STAFF[niveau - 1].naam}`);
+  const team = Array.from({ length: EIGENAAR }, () => []);
+  const lijsten = GROEPEN.map(() => []);
+  const slash = [];
+  for (const command of [...new Set(client.commands.values())].sort((a, b) => a.data.name.localeCompare(b.data.name))) {
+    const data = json(command);
+    if (alleenSlash(command)) { slash.push(`\`/${data.name}\` - ${data.description}`); continue; }
+    const regel = (kop, item) => `\`,${kop}${(item.options ?? []).filter((o) => o.type > 2).map((o) => ` ${toon(o)}`).join('')}\` - ${item.description}`;
+    const subs = onderdelen(command, data);
+    const regels = data.name === 'poll' ? [`\`,poll vraag | keuze 1 | keuze 2\` - ${data.description}`]
+      : subs.length ? subs.flatMap((s) => (s.type === 2 ? s.options.map((x) => regel(`${data.name} ${s.name} ${x.name}`, x)) : [regel(`${data.name} ${s.name}`, s)]))
+        : [regel(data.name, data)];
+    const niveau = niveauVan(data.name) ?? (data.name === 'update' ? EIGENAAR : null);
+    (niveau ? team[niveau - 1] : lijsten[GROEP_VAN[data.name] ?? GROEPEN.length - 1]).push(...regels);
+  }
+  for (const c of Object.values(STAFF_COMMANDOS)) team[c.niveau - 1].push(`\`,${c.gebruik[0]}\` - ${c.tekst.split('\n')[0]}`);
+  team[2].push(`\`,raid aan\` / \`,raid uit\` - ${EIGEN.raid.tekst}`);
+  team[EIGENAAR - 1].push(`\`,test welkom\` / \`,test boost\` / \`,test rechten\` - ${EIGEN.test.tekst}`);
+  const groepen = [
+    ...team.map((regels, i) => [`🛡️ ${rolNaam(i + 1)}`, regels]),
+    ['🔊 Je eigen spraakkanaal', HULP.split('\n')],
+    ...GROEPEN.map(([titel], i) => [titel, lijsten[i]]).slice(1),
+    ['/ Alleen met een schuine streep', slash],
+  ];
+  const embeds = [];
+  for (const [titel, regels] of groepen) {
+    let stuk = '';
+    let deel = 0;
+    const klaar = () => { if (stuk) embeds.push(new EmbedBuilder().setColor(KLEUR).setTitle(deel++ ? `${titel} (vervolg)` : titel).setDescription(stuk.trim()).toJSON()); stuk = ''; };
+    for (const r of regels) { if (stuk.length + r.length > 3800) klaar(); stuk += `${r}\n`; }
+    klaar();
+  }
+  return embeds;
 }
 
 // ---- Invoer lezen ----

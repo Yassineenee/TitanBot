@@ -19,6 +19,7 @@ const COMMANDOS = {
   unban: 4, lock: 4, unlock: 4, say: 4, gcreate: 4, gend: 4, gdelete: 4, greroll: 4,
   massban: EIGENAAR, masskick: EIGENAAR,
 };
+export const niveauVan = (naam) => COMMANDOS[naam] ?? null;
 const ZICHT = [null, P.ManageMessages, P.ModerateMembers, P.KickMembers, P.BanMembers, P.Administrator];
 
 export function zetZicht(command) {
