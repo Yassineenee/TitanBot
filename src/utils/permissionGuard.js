@@ -3,6 +3,7 @@
 import { PermissionFlagsBits } from 'discord.js';
 import { logger } from './logger.js';
 import { replyUserError, ErrorTypes } from './errorHandler.js';
+import { magStaffCommando } from '../services/staff.js';
 import { isBotOwner, getBotMessage } from '../config/bot.js';
 
 /**
@@ -159,7 +160,11 @@ export async function enforceDefaultCommandPermissions(interaction, command, con
   }
 
   const member = interaction.member;
-  if (memberMeetsCommandPermissions(member, requiredPermissions, {
+  const staff = await magStaffCommando(interaction.client, member, command?.data?.name);
+  if (staff === true) {
+    return true;
+  }
+  if (staff === null && memberMeetsCommandPermissions(member, requiredPermissions, {
     guildConfig: context.guildConfig ?? null,
     commandCategory: command?.category ?? null,
   })) {
