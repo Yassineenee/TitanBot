@@ -6,6 +6,7 @@ import {
 } from 'discord.js';
 import { getGuildConfig } from './config/guildConfig.js';
 import { ordenRollen } from './panelen.js';
+import { kanGlimmen, kleurenVoor } from './rolstijl.js';
 import { logger } from '../utils/logger.js';
 
 const ROZE = 0xff73fa;
@@ -114,14 +115,15 @@ export async function openEigenRol(interaction, client) {
   }
   const rollen = await client.db.get(rolSleutel(interaction.guildId), {}) ?? {};
   const role = interaction.guild.roles.cache.get(rollen[interaction.user.id]);
-  const veld = (id, label, uitleg, max, waarde) => {
-    const input = new TextInputBuilder().setCustomId(id).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(max);
+  const veld = (id, label, uitleg, max, waarde, nodig = true) => {
+    const input = new TextInputBuilder().setCustomId(id).setStyle(TextInputStyle.Short).setRequired(nodig).setMaxLength(max);
     if (waarde) input.setValue(waarde);
     return new LabelBuilder().setLabel(label).setDescription(uitleg).setTextInputComponent(input);
   };
   await interaction.showModal(new ModalBuilder().setCustomId('eigenrol_modal').setTitle('Jouw eigen rol').addLabelComponents(
     veld('naam', 'Naam van je rol', 'Maximaal 32 tekens', 32, role?.name),
     veld('kleur', 'Kleur', 'Een kleurcode, bijvoorbeeld #ff73fa', 7, role?.hexColor ?? '#ff73fa'),
+    ...(kanGlimmen(interaction.guild) ? [veld('kleur2', 'Tweede kleur', 'Mag leeg. Met een tweede kleur krijgt je naam een verloop.', 7, role?.colors?.secondaryColor ? `#${role.colors.secondaryColor.toString(16).padStart(6, '0')}` : null, false)] : []),
   ));
 }
 
@@ -132,14 +134,17 @@ export async function bewaarEigenRol(interaction, client) {
     const { guild, member } = interaction;
     if (!magEigenRol(member)) return void await zeg('Een eigen rol is er alleen voor boosters.');
     const naam = interaction.fields.getTextInputValue('naam').replace(/\s+/g, ' ').trim();
-    const kleur = interaction.fields.getTextInputValue('kleur').trim().match(/^#?([0-9a-f]{6})$/i)?.[1];
-    if (!kleur) return void await zeg('Die kleurcode klopt niet. Gebruik bijvoorbeeld `#ff73fa`.');
+    const code = (waarde) => waarde.trim().match(/^#?([0-9a-f]{6})$/i)?.[1];
+    const kleur = code(interaction.fields.getTextInputValue('kleur'));
+    const invoer2 = interaction.fields.fields.has('kleur2') ? interaction.fields.getTextInputValue('kleur2').trim() : '';
+    const kleur2 = code(invoer2);
+    if (!kleur || (invoer2 && !kleur2)) return void await zeg('Die kleurcode klopt niet. Gebruik bijvoorbeeld `#ff73fa`.');
     const rollen = await client.db.get(rolSleutel(guild.id), {}) ?? {};
     let role = guild.roles.cache.get(rollen[member.id]);
     const bezet = guild.roles.cache.some((r) => r.id !== role?.id && kaal(r.name) === kaal(naam));
     if (!kaal(naam) || bezet || VERBODEN.test(kaal(naam))) return void await zeg('Die naam kan niet. Kies een andere.');
 
-    const gegevens = { name: naam, colors: { primaryColor: Number.parseInt(kleur, 16) }, reason: `Eigen rol van ${interaction.user.tag}` };
+    const gegevens = { name: naam, colors: kleurenVoor(guild, [kleur, ...(kleur2 ? [kleur2] : [])].map((k) => Number.parseInt(k, 16))), reason: `Eigen rol van ${interaction.user.tag}` };
     if (role) await role.edit(gegevens);
     else {
       role = await guild.roles.create({ ...gegevens, permissions: [] });

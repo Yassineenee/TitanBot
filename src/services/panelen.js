@@ -49,6 +49,12 @@ export async function zorgVoorMenurollen(client, guild) {
   return nieuw;
 }
 
+/** Naam van de kleur -> rol-id. */
+export async function kleurRollen(client, guildId) {
+  const ids = await client.db.get(sleutel(guildId), {}) ?? {};
+  return Object.fromEntries(KLEUREN.filter(({ naam }) => ids[naam]).map(({ naam }) => [naam, ids[naam]]));
+}
+
 /** Kleurrollen (en eigen rollen van boosters) staan boven gewone rollen, maar altijd onder de moderators. */
 const APART = /(^|\s)(VIP|OG|Ladies|Meest actief)$/; // boven de gewone ledenrol, anders krijgen ze geen eigen groep in de ledenlijst
 
@@ -57,7 +63,7 @@ export async function ordenRollen(client, guild, plafond, eigenRolIds = []) {
   const kleurIds = KLEUREN.map(({ naam }) => ids[naam]);
   const staff = await staffRollen(client, guild.id);
   const staffIds = STAFF.map((rol) => staff[rol.sleutel]);
-  const rang = (role) => (staffIds.includes(role.id) ? 3 + staffIds.indexOf(role.id) : eigenRolIds.includes(role.id) ? 2 : kleurIds.includes(role.id) ? 1 : APART.test(role.name) ? 0.5 : 0);
+  const rang = (role) => (staffIds.includes(role.id) ? 3 + staffIds.indexOf(role.id) : eigenRolIds.includes(role.id) ? 2 : kleurIds.includes(role.id) ? 1 : role.tags?.premiumSubscriberRole || APART.test(role.name) ? 0.5 : 0);
   await guild.roles.fetch(); // nieuwe rollen delen eerst positie 1, dus werk met de actuele stand
   const alle = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id).sort((a, b) => a.comparePositionTo(b));
   const grens = alle.findIndex((role) => role.id === plafond.id);
