@@ -1,4 +1,4 @@
-// Glimmende rollen: een kleurverloop of het holografische effect van Discord. Kan alleen zolang de server genoeg boosts heeft.
+// Glimmende rollen: een kleurverloop of het holografische effect van Discord. Kan alleen als dat bij Serverboosts aan staat.
 import { Constants } from 'discord.js';
 
 const { Primary, Secondary, Tertiary } = Constants.HolographicStyle;
@@ -17,11 +17,21 @@ export const STIJLEN = {
   Blauw: [0x2b6fd6, 0x9adfff], Paars: [0x7a3fd0, 0xdcb0ff], Turkoois: [0x0d9c86, 0x9dfff0], Bruin: [0x85532f, 0xe3b98f], Wit: [0x9aa5b8, 0xffffff],
 };
 
+// Eén gewone kleur, voor als het effect uit staat.
+const EFFEN = {
+  helper: 0x2dd4bf, moderator: 0x3498db, senior: 0xe67e22, admin: 0xe11d48, bot: 0x3498db,
+  lid: 0x2ecc71, booster: 0xf47fff, ladies: 0xf5a3d0, vip: 0x22d3ee, og: 0xfacc15, week: 0xf97316,
+  pic: 0xf5a623, link: 0x3aa6ff, vc: 0xa259ff,
+  Rood: 0xed4245, Oranje: 0xf0883e, Geel: 0xf7e25b, Groen: 0x57f287, Blauw: 0x3498db, Paars: 0x9b59b6, Turkoois: 0x1abc9c, Bruin: 0xa0714f, Wit: 0xf5f5f5,
+};
+
+// Dit zet een beheerder aan bij Serverboosts > Verbeterde rolstijlen. Het kost 3 boosts die niet in een level zitten.
 export const kanGlimmen = (guild) => guild.features.includes('ENHANCED_ROLE_COLORS');
 
-/** De kleuren zoals discord.js ze wil. Zonder genoeg boosts blijft alleen de eerste kleur over. */
+/** De kleuren zoals discord.js ze wil. Staat het effect uit, dan blijft er één kleur over. */
 export function kleurenVoor(guild, [primaryColor, secondaryColor = null, tertiaryColor = null]) {
   if (kanGlimmen(guild)) return { primaryColor, secondaryColor, tertiaryColor };
-  // De eerste holokleur is bijna wit; VIP houdt dan zijn gewone kleur.
-  return { primaryColor: tertiaryColor ? 0x22d3ee : primaryColor, secondaryColor: null, tertiaryColor: null };
+  return { primaryColor, secondaryColor: null, tertiaryColor: null };
 }
+
+export const rolKleuren = (guild, sleutel) => kleurenVoor(guild, kanGlimmen(guild) ? STIJLEN[sleutel] : [EFFEN[sleutel]]);
