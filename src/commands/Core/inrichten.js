@@ -7,6 +7,7 @@ import { eigenRolIds } from '../../services/boosts.js';
 import { KLEUREN, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
+import { commandoLijst } from '../../services/kommaCommandos.js';
 import { bewaarStaff, STAFF, staffRechten } from '../../services/staff.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
@@ -65,6 +66,9 @@ const INDELING = [
   ] },
   { naam: '» Tickets', oud: 'Tickets', kanalen: [] },
   { naam: '» Team', deny: [P.ViewChannel], staff: { 2: MEELEZEN }, kanalen: [
+    { emoji: '💬', naam: 'staff-chat', topic: 'Overleg voor de hele staff.', deny: [P.ViewChannel], staff: { 1: [...MEELEZEN, P.SendMessages, P.AttachFiles, P.EmbedLinks] } },
+    // Geen staffrol heeft hier toegang: alleen de eigenaar van de server ziet dit kanaal.
+    { emoji: '📖', naam: 'mijn-cmds', topic: 'Alleen voor jou: alle commando\'s met uitleg.', deny: [P.ViewChannel] },
     // Helpers zien alleen de logs van hun eigen werk, vanaf Moderator zie je alles.
     ...LOGKANALEN.map(({ emoji, naam, topic }) => ({ emoji, naam, topic, deny: [P.ViewChannel], staff: { [['mute-logs', 'bericht-logs'].includes(naam) ? 1 : 2]: MEELEZEN } })),
     { emoji: '🔍', naam: 'bot-logs', topic: 'Al het andere dat de bot doet, alleen voor het team.', deny: [P.ViewChannel], staff: { 2: MEELEZEN } },
@@ -212,7 +216,7 @@ export default {
     const zoek = (type, item) => channels.find((c) => c?.type === type && (item.teller ? kaleNaam(c).startsWith(item.naam) : kaleNaam(c) === item.naam))
       ?? (item.oud && channels.find((c) => c?.type === type && kaleNaam(c) === item.oud));
 
-    const zorgVoor = async (item, type, parent, vorige) => {
+    const zorgVoor = async (item, type, parent, vorige, plek) => {
       const label = volleNaam(item);
       const naam = item.teller ? `${label} ${item.teller(guild)}` : label;
       const lijst = rechtenVoor(item);
@@ -239,7 +243,7 @@ export default {
             ...(nu.topic && { topic: nu.topic }), ...(nu.traag && { rateLimitPerUser: nu.traag }),
           });
           channels.set(channel.id, channel);
-          if (type !== CATEGORY && vorige) await channel.setPosition(vorige.position + 1).catch(() => {});
+          if (type !== CATEGORY) await channel.setPosition(plek).catch(() => {});
           nieuw.push(label);
           return onthoud(channel);
         }
@@ -289,7 +293,7 @@ export default {
       if (category) volgorde.push({ channel: category.id, position: volgorde.length });
       let vorige = null;
       for (const [index, item] of groep.kanalen.entries()) {
-        const channel = await zorgVoor(item, item.type ?? TEXT, { naam: groep.naam, channel: category }, vorige);
+        const channel = await zorgVoor(item, item.type ?? TEXT, { naam: groep.naam, channel: category }, vorige, index);
         if (!channel) continue;
         vorige = channel;
         result[item.naam] = channel;
@@ -346,6 +350,17 @@ export default {
         if (config.ticketPanelMessageId !== bericht.id) {
           await setGuildConfig(client, guild.id, { ...config, ticketPanelChannelId: result.support.id, ticketPanelMessageId: bericht.id });
         }
+      });
+    }
+    if (result['mijn-cmds']) {
+      const lijst = await commandoLijst(client, guild);
+      await deel('commandolijst', 'kanalen', 'Lijst met alle commando\'s', [lijst, result['mijn-cmds'].id], async () => {
+        const sleutel = `guild:${guild.id}:commandolijst`;
+        const oud = await client.db.get(sleutel, []) ?? [];
+        const ids = [];
+        for (const [i, embed] of lijst.entries()) ids.push((await plaatsOfVernieuw(result['mijn-cmds'], oud[i], { embeds: [embed] })).id);
+        for (const id of oud.slice(lijst.length)) await result['mijn-cmds'].messages.delete(id).catch(() => {});
+        await client.db.set(sleutel, ids);
       });
     }
     await client.db.set(standSleutel, stand);
