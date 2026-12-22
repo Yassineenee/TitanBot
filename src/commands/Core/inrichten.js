@@ -20,7 +20,7 @@ const { GuildText: TEXT, GuildVoice: VOICE, GuildCategory: CATEGORY } = ChannelT
 const PERM_ROLLEN = [
   { sleutel: 'pic', naam: '📸 Pic Perms', color: 0xf5a623, rechten: [] },
   { sleutel: 'link', naam: '🔗 Link Perms', color: 0x3aa6ff, rechten: [] },
-  { sleutel: 'ladies', naam: 'Ladies', color: 0xf5a3d0, rechten: [] },
+  { sleutel: 'ladies', naam: 'Ladies', color: 0xf5a3d0, rechten: [], apart: true },
   { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
   // als: krijgt in de kanalen hetzelfde als die andere rol. apart: eigen groep in de ledenlijst.
   { sleutel: 'vip', naam: '💎 VIP', color: 0x22d3ee, rechten: [], als: 'pic', apart: true },
@@ -159,8 +159,9 @@ export default {
       rollen[sleutel] = guild.roles.cache.get(stand.rollen[sleutel]) ?? guild.roles.cache.find((r) => r.name === naam);
       if (rollen[sleutel]) stand.rollen[sleutel] = rollen[sleutel].id;
     }
-    await deel('permrollen', 'rollen', 'Rollen met extra rechten', PERM_ROLLEN.map((r) => [r.naam, String(som(r.rechten))]), async () => {
+    await deel('permrollen', 'rollen', 'Rollen met extra rechten', PERM_ROLLEN.map((r) => [r.naam, String(som(r.rechten)), Boolean(r.apart)]), async () => {
       for (const { sleutel, naam, color, rechten, apart } of PERM_ROLLEN) {
+        if (rollen[sleutel] && apart && !rollen[sleutel].hoist) await rollen[sleutel].setHoist(true, reason);
         if (rollen[sleutel] || (stand.rollen[sleutel] && !opnieuw('rollen'))) continue; // zelf verwijderd: niet terugzetten
         rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, hoist: Boolean(apart), permissions: rechten.filter((bit) => botRechten.has(bit)), reason });
         stand.rollen[sleutel] = rollen[sleutel].id;
@@ -170,6 +171,7 @@ export default {
       if (mod && !verdiend.every((bit) => mod.permissions.has(bit))) await mod.setPermissions(mod.permissions.add(...verdiend), reason);
       const iedereen = guild.roles.everyone;
       if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), reason);
+      await ordenRollen(client, guild, mod ?? bot.roles.highest, await eigenRolIds(client, guild.id));
     });
 
     // Wie actief is, verdient vanzelf extra rechten.
