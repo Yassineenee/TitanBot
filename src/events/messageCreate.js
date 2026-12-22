@@ -18,6 +18,7 @@ import { stuurWelkom } from '../services/welkomstkaart.js';
 import { rechtenOverzicht } from '../services/verificatie.js';
 import { behandelRaidCommando } from '../services/antiraid.js';
 import { bewaarBijlagen } from '../services/bestandskopie.js';
+import { telBericht } from '../services/activiteit.js';
 import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
 import { leesKomma } from '../services/kommaCommandos.js';
@@ -31,6 +32,7 @@ export default {
     try {
       if (message.author.bot || !message.guild) return;
 
+      if (!message.system) telBericht(message);
       bewaarBijlagen(message);
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 

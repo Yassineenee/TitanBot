@@ -8,6 +8,7 @@ import { getServerCounters, updateCounter } from '../services/serverstatsService
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
 import { telBinnenkomst } from '../services/antiraid.js';
+import { verwerkBinnenkomst } from '../services/uitnodigingen.js';
 import { poort } from '../services/verificatie.js';
 import { logger } from '../utils/logger.js';
 
@@ -18,6 +19,7 @@ export default {
   async execute(member) {
     try {
         const { guild, user } = member;
+        const uitnodiging = verwerkBinnenkomst(member);
         await telBinnenkomst(member);
         
         const config = await getGuildConfig(member.client, guild.id);
@@ -124,6 +126,7 @@ export default {
                         `**ID:** \`${user.id}\``,
                         `**Created:** <t:${Math.floor(user.createdTimestamp / 1000)}:R>`,
                         `**Members:** ${guild.memberCount}`,
+                        ...[await uitnodiging].filter(Boolean),
                     ],
                     quoted: false,
                     thumbnail: user.displayAvatarURL({ dynamic: true }),
