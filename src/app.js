@@ -14,6 +14,7 @@ import { checkGiveaways } from './services/giveawayService.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
 import { initializeMusic } from './services/music/riffySetup.js';
+import { stopActiviteit } from './services/activiteit.js';
 import { shutdownMusic } from './services/music/playerHandler.js';
 import { activeerNederlands } from './nl.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -34,7 +35,8 @@ class TitanBot extends Client {
 
         GatewayIntentBits.GuildVoiceStates,             
 
-        GatewayIntentBits.GuildBans,                    
+        GatewayIntentBits.GuildBans,
+        GatewayIntentBits.GuildInvites,                    
       ],
     });
 
@@ -343,6 +345,8 @@ class TitanBot extends Client {
       logger.info('Stopping cron jobs...');
       cron.getTasks().forEach(task => task.stop());
       logger.info('✅ Cron jobs stopped');
+
+      if (this.db && this.isReady()) await stopActiviteit(this).catch((error) => logger.warn(`Activiteit bewaren mislukt: ${error.message}`));
 
       logger.info('Stopping music players...');
       await shutdownMusic(this);
