@@ -3,6 +3,7 @@ import { getConfiguration, initializeJoinToCreate } from '../../services/joinToC
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
+import { owoRol } from '../../services/eigenKanaal.js';
 import { logger } from '../../utils/logger.js';
 
 const { GuildText: TEXT, GuildVoice: VOICE, GuildCategory: CATEGORY } = ChannelType;
@@ -40,7 +41,7 @@ const INDELING = [
   ] },
   { naam: '» Games', kanalen: [
     { emoji: '🎁', naam: 'giveaways', topic: 'Doe mee aan giveaways met de knop onder het bericht.', ...LEZEN },
-    { emoji: '🦊', naam: 'owo', oud: 'casino', topic: 'Speel hier met de OwO-bot, bijvoorbeeld: owo hunt' },
+    { emoji: '🦊', naam: 'owo', oud: 'casino', topic: 'Speel hier met de OwO-bot, bijvoorbeeld: owo hunt', owo: true },
     { emoji: '🧮', naam: 'tellen', topic: 'Tel om de beurt: de een zegt 1, de ander 2. Dubbel tellen of een fout getal? Dan begint het opnieuw bij 1.', deny: [P.AttachFiles, P.EmbedLinks, ...DRAADJES] },
   ] },
   { naam: '» Support', kanalen: [{ emoji: '🛟', naam: 'support', topic: 'Hulp nodig? Open een ticket met de knop.', ...LEZEN }] },
@@ -104,9 +105,13 @@ export default {
     const eigen = (bits) => bits.filter((bit) => botRechten.has(bit));
     const rechtenVoor = ({ deny: verboden = [], ...item }) => {
       const deny = eigen(verboden);
-      if (!deny.length) return [];
+      // De OwO-bot ziet alleen zijn eigen kanaal.
+      const owo = owoRol(guild);
+      const owoRecht = owo ? [{ id: owo.id, [item.owo ? 'allow' : 'deny']: [P.ViewChannel] }] : [];
+      if (!deny.length) return owoRecht;
       const extra = item.type === VOICE ? [P.ViewChannel, P.Connect] : [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.EmbedLinks];
       return [
+        ...owoRecht,
         { id: guild.id, deny },
         ...team.map((id) => ({ id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
         ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
