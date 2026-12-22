@@ -19,6 +19,7 @@ import { rechtenOverzicht } from '../services/verificatie.js';
 import { behandelRaidCommando } from '../services/antiraid.js';
 import { bewaarBijlagen } from '../services/bestandskopie.js';
 import { telBericht } from '../services/activiteit.js';
+import { beperkLinks } from '../services/gifs.js';
 import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
 import { leesKomma } from '../services/kommaCommandos.js';
@@ -62,7 +63,7 @@ export default {
         return;
       }
 
-      toonFilmpjes(message); // wacht zelf tot Discord het filmpje heeft geladen
+      if (!await beperkLinks(message)) toonFilmpjes(message); // wacht zelf tot Discord het filmpje heeft geladen
 
       await handlePrefixCommand(message, client);
 
