@@ -12,6 +12,7 @@ import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, 
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
+import { behandelBericht } from '../services/eigenKanaal.js';
 import {
   getCountingGameConfig,
   saveCountingGameConfig,
@@ -32,6 +33,10 @@ export default {
 
       const countingProcessed = await handleCountingGame(message, client);
       if (countingProcessed) {
+        return;
+      }
+
+      if (await behandelBericht(message, client)) {
         return;
       }
 
