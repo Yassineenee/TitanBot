@@ -16,6 +16,7 @@ import { behandelBericht } from '../services/eigenKanaal.js';
 import { behandelBoost, boostBericht } from '../services/boosts.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
 import { rechtenOverzicht } from '../services/verificatie.js';
+import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
 
 const MESSAGE_XP_RATE_LIMIT_ATTEMPTS = 12;
@@ -50,6 +51,8 @@ export default {
       if (countingProcessed) {
         return;
       }
+
+      toonFilmpjes(message); // wacht zelf tot Discord het filmpje heeft geladen
 
       await handlePrefixCommand(message, client);
 
