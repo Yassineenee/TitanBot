@@ -201,7 +201,7 @@ function patchReading() {
   });
 }
 
-export const BOOST_PREFIX = '💎・Boosts:';
+export const BOOST_PREFIX = '💜・Boosts:';
 
 async function updateBoosts(client) {
   for (const guild of client.guilds.cache.values()) {
@@ -226,7 +226,7 @@ export function activeerNederlands(client) {
 
   botConfig.presence.activities[0].state = 'Typ /help voor hulp';
   if (botConfig.counters?.defaults) botConfig.counters.defaults.channelName = '{name}: {count}';
-  COUNTER_TYPE_CONFIG.members.baseName = '👥・Leden';
+  COUNTER_TYPE_CONFIG.members.baseName = '🌍・Leden';
   COUNTER_TYPE_CONFIG.members_only.baseName = '👤・Mensen';
   COUNTER_TYPE_CONFIG.bots.baseName = '🤖・Bots';
 
