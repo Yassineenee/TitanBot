@@ -1,3 +1,4 @@
+import { staffNiveau } from '../services/staff.js';
 import { MessageFlags, PermissionFlagsBits } from 'discord.js';
 import { successEmbed } from '../utils/embeds.js';
 import { logger } from '../utils/logger.js';
@@ -106,7 +107,7 @@ export const giveawayEndHandler = {
                 );
             }
 
-            if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
+            if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild) && await staffNiveau(client, interaction.member) < 4) {
                 return replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You need the \'Manage Server\' permission to end a giveaway.' });
             }
 
@@ -222,7 +223,7 @@ export const giveawayRerollHandler = {
                 );
             }
 
-            if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
+            if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild) && await staffNiveau(client, interaction.member) < 4) {
                 return replyUserError(interaction, { type: ErrorTypes.PERMISSION, message: 'You need the \'Manage Server\' permission to reroll a giveaway.' });
             }
 
