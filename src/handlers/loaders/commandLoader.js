@@ -1,3 +1,4 @@
+import { zetZicht } from '../../services/staff.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -77,6 +78,7 @@ export async function loadCommands(client) {
             }
             
             command.category = category;
+            zetZicht(command);
             command.filePath = normalizedPath;
             
             const primaryCommandName = command.data.name;
@@ -289,6 +291,8 @@ export async function reloadCommand(client, commandName) {
 
         const newCommand = (await import(moduleUrl.href)).default;
         
+        newCommand.category = command.category;
+        zetZicht(newCommand);
         client.commands.set(commandName, newCommand);
         
         logger.info(`Reloaded command: ${commandName}`);
