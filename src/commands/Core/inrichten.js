@@ -1,5 +1,4 @@
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
-import { BOOST_PREFIX } from '../../nl.js';
 import { getConfiguration, initializeJoinToCreate } from '../../services/joinToCreateService.js';
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
@@ -8,38 +7,53 @@ import { logger } from '../../utils/logger.js';
 
 const { GuildText: TEXT, GuildVoice: VOICE, GuildCategory: CATEGORY } = ChannelType;
 
-// lees: alleen het team en de bot typen hier. oud: bestaande naam die wordt hernoemd in plaats van dubbel gemaakt.
+// Rollen met extra rechten. Iedereen mist deze rechten; wie de rol heeft, krijgt ze.
+const PERM_ROLLEN = [
+  { sleutel: 'pic', naam: '📸 Pic Perms', color: 0xf5a623, rechten: [] },
+  { sleutel: 'link', naam: '🔗 Link Perms', color: 0x3aa6ff, rechten: [] },
+  { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
+];
+
+const DRAADJES = [P.CreatePublicThreads, P.CreatePrivateThreads];
+const BESTANDEN = { deny: [P.AttachFiles], pic: [P.AttachFiles] };
+const GEEN_MEDIA = { deny: [P.AttachFiles, P.EmbedLinks], pic: [P.AttachFiles], link: [P.EmbedLinks] };
+const LEZEN = { deny: [P.SendMessages, ...DRAADJES] };
+
+// naam: tekst na de emoji, daaraan herkent de bot het kanaal. oud: eerdere naam die wordt hernoemd.
+// deny geldt voor iedereen; pic, link en vc geven het recht terug aan die rol. Het team en de bot houden toegang.
 const INDELING = [
   { naam: '» Stats', kanalen: [
-    { naam: '👥・Leden:', type: VOICE, dicht: true },
-    { naam: BOOST_PREFIX, type: VOICE, dicht: true },
+    { emoji: '🌍', naam: 'Leden:', type: VOICE, teller: (guild) => guild.memberCount, deny: [P.Connect] },
+    { emoji: '💜', naam: 'Boosts:', type: VOICE, teller: (guild) => guild.premiumSubscriptionCount ?? 0, deny: [P.Connect] },
   ] },
   { naam: '» Welkom', kanalen: [
-    { naam: '👋・welkom', oud: 'welkom', lees: true },
-    { naam: '📜・regels', lees: true },
-    { naam: '📢・mededelingen', lees: true },
-    { naam: '🎭・rollen', lees: true },
-    { naam: '💎・boosts', lees: true },
+    { emoji: '🌴', naam: 'welkom', topic: 'Nieuwe leden worden hier begroet.', ...LEZEN },
+    { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', ...LEZEN },
+    { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN },
+    { emoji: '🎨', naam: 'rollen', topic: 'Uitleg over de rollen in deze server.', ...LEZEN },
+    { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
   ] },
   { naam: '» Algemeen', oud: 'Text Channels', kanalen: [
-    { naam: '💬・chat', oud: 'general' },
-    { naam: '📷・media' },
-    { naam: '🤖・cmds' },
+    { emoji: '🔥', naam: 'chat', oud: 'general', topic: "Gewoon kletsen. Foto's, video's en bestanden horen in media.", traag: 2, ...GEEN_MEDIA },
+    { emoji: '🎬', naam: 'media', topic: "Deel hier je foto's, video's, clips en bestanden.", traag: 5 },
+    { emoji: '🧩', naam: 'cmds', topic: 'Commando\'s van de bot, zoals /help en ,vc help.', ...BESTANDEN },
   ] },
   { naam: '» Games', kanalen: [
-    { naam: '🎉・giveaways', lees: true },
-    { naam: '🎰・casino' },
-    { naam: '🔢・tellen' },
+    { emoji: '🎁', naam: 'giveaways', topic: 'Doe mee aan giveaways met de knop onder het bericht.', ...LEZEN },
+    { emoji: '🦊', naam: 'owo', oud: 'casino', topic: 'Speel hier met de OwO-bot, bijvoorbeeld: owo hunt' },
+    { emoji: '🧮', naam: 'tellen', topic: 'Tel om de beurt: de een zegt 1, de ander 2. Dubbel tellen of een fout getal? Dan begint het opnieuw bij 1.', deny: [P.AttachFiles, P.EmbedLinks, ...DRAADJES] },
   ] },
-  { naam: '» Support', kanalen: [{ naam: '🎫・support', oud: 'support', lees: true }] },
+  { naam: '» Support', kanalen: [{ emoji: '🛟', naam: 'support', topic: 'Hulp nodig? Open een ticket met de knop.', ...LEZEN }] },
   { naam: '» Voice', oud: 'Voice Channels', kanalen: [
-    { naam: '💤・afk', type: VOICE, stil: true },
-    { naam: '🛋️・lounge', oud: 'General', type: VOICE },
-    { naam: '➕・nieuw kanaal', type: VOICE },
+    { emoji: '🌙', naam: 'afk', type: VOICE, deny: [P.Speak, P.SendMessages] },
+    { emoji: '🎧', naam: 'lounge', oud: 'General', type: VOICE, ...BESTANDEN },
+    { emoji: '✨', naam: 'nieuw kanaal', type: VOICE, deny: [P.Speak, P.SendMessages] },
   ] },
   { naam: '» Tickets', oud: 'Tickets', kanalen: [] },
-  { naam: '» Team', team: true, kanalen: [{ naam: '📋・bot-logs', oud: 'bot-logs', team: true }] },
+  { naam: '» Team', deny: [P.ViewChannel], kanalen: [{ emoji: '🔍', naam: 'bot-logs', topic: 'Logboek van de bot, alleen voor het team.', deny: [P.ViewChannel] }] },
 ];
+
+const volleNaam = (item) => (item.emoji ? `${item.emoji}・${item.naam}` : item.naam);
 
 export default {
   data: new SlashCommandBuilder()
@@ -64,44 +78,75 @@ export default {
     let gemaakt = 0;
     let aangepast = 0;
 
-    const rechten = ({ lees, dicht, stil, team: besloten }) => {
-      if (besloten) return [{ id: guild.id, deny: [P.ViewChannel] }, ...team.map((id) => ({ id, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ReadMessageHistory] }))];
-      if (lees) return [{ id: guild.id, deny: [P.SendMessages] }, ...team.map((id) => ({ id, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks] }))];
-      if (dicht) return [{ id: guild.id, deny: [P.Connect] }, { id: bot.id, allow: [P.ViewChannel, P.Connect, P.ManageChannels] }];
-      if (stil) return [{ id: guild.id, deny: [P.Speak] }];
-      return [];
+    const botRechten = bot.permissions;
+    // Rollen eerst: daarna pas verliest iedereen de rechten die bij de rol horen.
+    const rollen = {};
+    try {
+      const alleRollen = await guild.roles.fetch();
+      for (const { sleutel, naam, color, rechten } of PERM_ROLLEN) {
+        rollen[sleutel] = alleRollen.find((r) => r.name === naam);
+        if (!rollen[sleutel]) {
+          rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, permissions: rechten.filter((bit) => botRechten.has(bit)), reason: '/inrichten' });
+          gemaakt++;
+        }
+      }
+      const verdiend = PERM_ROLLEN.flatMap((r) => r.rechten).filter((bit) => botRechten.has(bit));
+      const mod = modRole && guild.roles.cache.get(modRole);
+      if (mod && !verdiend.every((bit) => mod.permissions.has(bit))) await mod.setPermissions(mod.permissions.add(...verdiend), '/inrichten');
+      const iedereen = guild.roles.everyone;
+      if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), '/inrichten');
+    } catch (error) {
+      logger.error('Rollen inrichten mislukt:', error);
+      fouten.push(`Rollen: ${error.message}`);
+    }
+
+    // Discord weigert rechten die de bot zelf niet heeft. Die heeft iedereen dan ook niet, dus overslaan kan.
+    const eigen = (bits) => bits.filter((bit) => botRechten.has(bit));
+    const rechtenVoor = ({ deny: verboden = [], ...item }) => {
+      const deny = eigen(verboden);
+      if (!deny.length) return [];
+      const extra = item.type === VOICE ? [P.ViewChannel, P.Connect] : [P.ViewChannel, P.ReadMessageHistory, P.SendMessages, P.EmbedLinks];
+      return [
+        { id: guild.id, deny },
+        ...team.map((id) => ({ id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
+        ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
+      ];
     };
-    const zoek = (type, naam, oud) => channels.find((c) => c?.type === type && c.name.startsWith(naam))
-      ?? (oud && channels.find((c) => c?.type === type && c.name === oud));
+    const kaleNaam = (channel) => channel.name.split('・').at(-1);
+    const zoek = (type, item) => channels.find((c) => c?.type === type && (item.teller ? kaleNaam(c).startsWith(item.naam) : kaleNaam(c) === item.naam))
+      ?? (item.oud && channels.find((c) => c?.type === type && kaleNaam(c) === item.oud));
 
     const zorgVoor = async (item, type, parent) => {
+      const naam = item.teller ? `${volleNaam(item)} ${item.teller(guild)}` : volleNaam(item);
       try {
-        const bestaand = zoek(type, item.naam, item.oud);
-        const permissionOverwrites = rechten(item);
+        const bestaand = zoek(type, item);
+        const permissionOverwrites = rechtenVoor(item);
+        const extra = { ...(item.topic && { topic: item.topic }), ...(item.traag && { rateLimitPerUser: item.traag }) };
         if (!bestaand) {
-          const name = item.dicht ? `${item.naam} ${item.naam === BOOST_PREFIX ? guild.premiumSubscriptionCount ?? 0 : guild.memberCount}` : item.naam;
-          const channel = await guild.channels.create({ name, type, parent: parent?.id, permissionOverwrites, reason: '/inrichten' });
+          const channel = await guild.channels.create({ name: naam, type, parent: parent?.id, permissionOverwrites, ...extra, reason: '/inrichten' });
           channels.set(channel.id, channel);
           gemaakt++;
           return channel;
         }
-        const changes = {};
-        if (!bestaand.name.startsWith(item.naam)) changes.name = item.naam;
+        const changes = Object.fromEntries(Object.entries(extra).filter(([key, value]) => bestaand[key] !== value));
+        if (bestaand.name !== naam) changes.name = naam;
         if (parent && bestaand.parentId !== parent.id) changes.parent = parent.id;
-        if (Object.keys(changes).length) {
-          await bestaand.edit({ ...changes, lockPermissions: false, reason: '/inrichten' });
-          aangepast++;
-        }
+        let anders = Object.keys(changes).length > 0;
+        if (anders) await bestaand.edit({ ...changes, lockPermissions: false, reason: '/inrichten' });
         for (const { id, allow = [], deny = [] } of permissionOverwrites) {
+          const nu = bestaand.permissionOverwrites.cache.get(id);
+          if (nu && allow.every((bit) => nu.allow.has(bit)) && deny.every((bit) => nu.deny.has(bit))) continue;
           const waarden = Object.fromEntries(Object.entries(P)
             .filter(([, bit]) => allow.includes(bit) || deny.includes(bit))
-            .map(([naam, bit]) => [naam, allow.includes(bit)]));
+            .map(([recht, bit]) => [recht, allow.includes(bit)]));
           await bestaand.permissionOverwrites.edit(id, waarden, { reason: '/inrichten' });
+          anders = true;
         }
+        if (anders) aangepast++;
         return bestaand;
       } catch (error) {
-        logger.error(`Inrichten mislukt voor ${item.naam}:`, error);
-        fouten.push(`${item.naam}: ${error.message}`);
+        logger.error(`Inrichten mislukt voor ${naam}:`, error);
+        fouten.push(`${naam}: ${error.message}`);
         return null;
       }
     };
@@ -125,7 +170,7 @@ export default {
       try { await actie(); } catch (error) { fouten.push(`${naam}: ${error.userMessage ?? error.message}`); }
     };
     await koppel('Ledenteller', async () => {
-      const channel = result['👥・Leden:'];
+      const channel = result['Leden:'];
       const counters = await getServerCounters(client, guild.id);
       if (channel && !counters.some((c) => c.channelId === channel.id)) {
         await saveServerCounters(client, guild.id, [...counters, {
@@ -134,12 +179,12 @@ export default {
       }
     });
     await koppel('Telspel', async () => {
-      const channel = result['🔢・tellen'];
+      const channel = result['tellen'];
       const config = await getCountingGameConfig(client, guild.id);
       if (channel && !config?.enabled) await activateCountingGame(client, guild.id, channel.id);
     });
     await koppel('Nieuw kanaal', async () => {
-      const channel = result['➕・nieuw kanaal'];
+      const channel = result['nieuw kanaal'];
       const config = await getConfiguration(client, guild.id);
       if (channel && !config.triggerChannels?.length) {
         await initializeJoinToCreate(client, guild.id, channel.id, {
