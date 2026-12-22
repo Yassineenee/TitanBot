@@ -33,13 +33,37 @@ export function boostBericht(member, aantalKeer) {
   };
 }
 
-async function bedank(client, member, keer) {
-  const channel = member.guild.channels.cache.find((c) => c.isTextBased() && c.name.endsWith('・boosts'));
-  if (!channel) return;
+const boostKanaal = (guild) => guild.channels.cache.find((c) => c.isTextBased() && c.name.endsWith('・boosts'));
+
+// Een voor een, zodat boosts vlak na elkaar allemaal meetellen.
+let rij = Promise.resolve();
+function bedank(client, member, keer) {
+  const taak = rij.then(() => plaatsBedankje(client, member, keer));
+  rij = taak.catch(() => {});
+  return taak;
+}
+
+async function plaatsBedankje(client, member, keer) {
+  const channel = boostKanaal(member.guild);
+  if (!channel) return false;
   const tellers = await client.db.get(telSleutel(member.guild.id), {}) ?? {};
   tellers[member.id] = (tellers[member.id] ?? 0) + keer;
   await client.db.set(telSleutel(member.guild.id), tellers);
   await channel.send(boostBericht(member, tellers[member.id]));
+  return true;
+}
+
+const opgeruimd = new Set();
+/** Boostmeldingen die de bot zelf weghaalt, horen niet in de logs. */
+export const isOpgeruimdeBoost = (id) => opgeruimd.delete(id);
+
+async function haalMeldingWeg(message) {
+  if (message.channelId === boostKanaal(message.guild)?.id) return;
+  opgeruimd.add(message.id);
+  await message.delete().catch((error) => {
+    opgeruimd.delete(message.id);
+    logger.warn(`Boostmelding weghalen mislukt: ${error.message}`);
+  });
 }
 
 /** Discord meldt elke boost met een systeembericht. Geeft true terug als dit zo'n bericht was. */
@@ -48,7 +72,8 @@ export async function behandelBoost(message, client) {
   try {
     const keer = Math.max(1, Number.parseInt(message.content, 10) || 1);
     await new Promise((resolve) => { setTimeout(resolve, 2000); }); // het totaal van de server loopt iets achter
-    await bedank(client, message.member ?? await message.guild.members.fetch(message.author.id), keer);
+    const gelukt = await bedank(client, message.member ?? await message.guild.members.fetch(message.author.id), keer);
+    if (gelukt) await haalMeldingWeg(message); // staat het bedankje er niet, dan blijft de melding van Discord staan
   } catch (error) {
     logger.error('Boostbericht mislukt:', error);
   }
