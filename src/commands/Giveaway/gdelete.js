@@ -1,3 +1,4 @@
+import { staffNiveau } from '../../services/staff.js';
 import { SlashCommandBuilder, PermissionFlagsBits, MessageFlags } from 'discord.js';
 import { errorEmbed, successEmbed } from '../../utils/embeds.js';
 import { logger } from '../../utils/logger.js';
@@ -30,7 +31,7 @@ export default {
             );
         }
 
-        if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild)) {
+        if (!interaction.member.permissions.has(PermissionFlagsBits.ManageGuild) && await staffNiveau(interaction.client, interaction.member) < 4) {
             throw new TitanBotError(
                 'User lacks ManageGuild permission',
                 ErrorTypes.PERMISSION,
