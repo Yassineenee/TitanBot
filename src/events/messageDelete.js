@@ -2,6 +2,7 @@ import { Events } from 'discord.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { logger } from '../utils/logger.js';
 import { getReactionRoleMessage, deleteReactionRoleMessage } from '../services/reactionRoleService.js';
+import { haalKopieen, stuurRest } from '../services/bestandskopie.js';
 import { formatLogLine } from '../utils/logging/logEmbeds.js';
 
 const MAX_LOGGED_MESSAGE_CONTENT_LENGTH = 1024;
@@ -59,14 +60,17 @@ export default {
           : message.content;
       }
 
+      const { groepen, gemist } = await haalKopieen([...message.attachments.values()]);
       if (message.attachments.size > 0) {
         metaLines.push(formatLogLine('Attachments', String(message.attachments.size)));
+        if (gemist.length) metaLines.push(formatLogLine('Niet bewaard', gemist.join(', ').slice(0, 500)));
       }
 
-      await logEvent({
+      const sent = await logEvent({
         client: message.client,
         guildId: message.guild.id,
         eventType: EVENT_TYPES.MESSAGE_DELETE,
+        attachments: groepen[0] ?? [],
         data: {
           title: 'Message deleted',
           lines: metaLines,
@@ -76,6 +80,7 @@ export default {
           channelId: message.channel.id,
         }
       });
+      await stuurRest(sent, groepen);
 
     } catch (error) {
       logger.error('Error in messageDelete event:', error);

@@ -1,6 +1,7 @@
 import { Events } from 'discord.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { logger } from '../utils/logger.js';
+import { logBestanden } from '../services/bestandskopie.js';
 import { formatLogLine } from '../utils/logging/logEmbeds.js';
 
 const MAX_LOGGED_EDIT_CONTENT_LENGTH = 512;
@@ -12,6 +13,10 @@ export default {
   async execute(oldMessage, newMessage) {
     try {
       if (!newMessage.guild || newMessage.author?.bot) return;
+
+      // Een foto uit een bericht halen kan ook zonder het bericht te verwijderen.
+      const weg = [...(oldMessage.attachments?.values() ?? [])].filter(({ id }) => !newMessage.attachments.has(id));
+      if (weg.length) await logBestanden(newMessage, weg, 'Bestand uit bericht gehaald');
 
       if (oldMessage.content === newMessage.content) return;
 

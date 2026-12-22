@@ -16,6 +16,8 @@ import { behandelBericht } from '../services/eigenKanaal.js';
 import { behandelBoost, boostBericht } from '../services/boosts.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
 import { rechtenOverzicht } from '../services/verificatie.js';
+import { behandelRaidCommando } from '../services/antiraid.js';
+import { bewaarBijlagen } from '../services/bestandskopie.js';
 import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
 
@@ -28,6 +30,7 @@ export default {
     try {
       if (message.author.bot || !message.guild) return;
 
+      bewaarBijlagen(message);
       logger.debug(`Message received from ${message.author.tag}: ${message.content}`);
 
       if (await behandelBoost(message, client)) {
@@ -40,6 +43,10 @@ export default {
         if (test === 'welkom') await stuurWelkom(message.member, message.channel, false);
         else if (test === 'rechten') await message.channel.send({ content: await rechtenOverzicht(client, message.guild), allowedMentions: { parse: [] } });
         else await message.channel.send({ ...boostBericht(message.member, 1), allowedMentions: { parse: [] } });
+        return;
+      }
+
+      if (await behandelRaidCommando(message, client)) {
         return;
       }
 

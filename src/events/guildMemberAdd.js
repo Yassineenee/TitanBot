@@ -7,6 +7,7 @@ import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { getServerCounters, updateCounter } from '../services/serverstatsService.js';
 import { setBirthday as dbSetBirthday } from '../utils/database.js';
 import { stuurWelkom } from '../services/welkomstkaart.js';
+import { telBinnenkomst } from '../services/antiraid.js';
 import { poort } from '../services/verificatie.js';
 import { logger } from '../utils/logger.js';
 
@@ -17,6 +18,7 @@ export default {
   async execute(member) {
     try {
         const { guild, user } = member;
+        await telBinnenkomst(member);
         
         const config = await getGuildConfig(member.client, guild.id);
         
