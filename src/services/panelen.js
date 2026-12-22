@@ -45,12 +45,14 @@ export async function ordenRollen(client, guild, plafond, eigenRolIds = []) {
   const ids = await client.db.get(sleutel(guild.id), {}) ?? {};
   const kleurIds = KLEUREN.map(({ naam }) => ids[naam]);
   const rang = (role) => (eigenRolIds.includes(role.id) ? 2 : kleurIds.includes(role.id) ? 1 : 0);
-  const onder = [...guild.roles.cache.values()]
-    .filter((role) => role.id !== guild.id && role.comparePositionTo(plafond) < 0)
-    .sort((a, b) => a.comparePositionTo(b));
+  await guild.roles.fetch(); // nieuwe rollen delen eerst positie 1, dus werk met de actuele stand
+  const alle = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id).sort((a, b) => a.comparePositionTo(b));
+  const grens = alle.findIndex((role) => role.id === plafond.id);
+  const onder = alle.slice(0, grens);
   const gewenst = [...onder].sort((a, b) => rang(a) - rang(b));
   if (gewenst.every((role, i) => role === onder[i])) return;
-  await guild.roles.setPositions(gewenst.map((role, i) => ({ role: role.id, position: i + 1 })));
+  // Stuur de volledige lijst: bij een deel kan een positie boven de eigen rol van de bot uitkomen en weigert Discord.
+  await guild.roles.setPositions([...gewenst, ...alle.slice(grens)].map((role, i) => ({ role: role.id, position: i + 1 })));
 }
 
 export function rollenPaneel() {
