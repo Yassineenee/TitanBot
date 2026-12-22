@@ -137,7 +137,7 @@ export default {
     };
 
     const botRechten = bot.permissions;
-    const lid = guild.roles.cache.get((await poort(client, guild.id))?.rolId) ?? guild.roles.cache.find((r) => r.name === 'Lid' && !r.managed);
+    const lid = guild.roles.cache.get((await poort(client, guild.id))?.rolId) ?? guild.roles.cache.find((r) => ['.gg/vandaaro', 'Lid'].includes(r.name) && !r.managed);
 
     // Rollen eerst: daarna pas verliest iedereen de rechten die bij de rol horen.
     const rollen = {};
