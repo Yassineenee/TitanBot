@@ -1,5 +1,6 @@
 // ticket.js
 
+import { staffNiveau, staffVanaf } from './staff.js';
 import {
   ChannelType,
   ActionRowBuilder,
@@ -127,6 +128,7 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
       }
     }
     
+    const ticketStaff = [...new Set([config.ticketStaffRoleId, ...await staffVanaf(guild.client, guild, 3)])].filter((id) => id && guild.roles.cache.has(id));
     const channel = await guild.channels.create({
       name: channelName,
       type: ChannelType.GuildText,
@@ -145,15 +147,15 @@ export async function createTicket(guild, member, categoryId, reason = 'No reaso
             PermissionFlagsBits.ReadMessageHistory,
           ],
         },
-        ...(config.ticketStaffRoleId ? [{
-          id: config.ticketStaffRoleId,
+        ...ticketStaff.map((id) => ({
+          id,
           allow: [
             PermissionFlagsBits.ViewChannel,
             PermissionFlagsBits.SendMessages,
             PermissionFlagsBits.AttachFiles,
             PermissionFlagsBits.ReadMessageHistory,
           ],
-        }] : []),
+        })),
       ],
     });
     
@@ -869,7 +871,7 @@ export async function unclaimTicket(channel, unclaimer) {
       );
     }
     
-    if (ticketData.claimedBy !== unclaimer.id && !unclaimer.permissions.has(PermissionFlagsBits.ManageChannels)) {
+    if (ticketData.claimedBy !== unclaimer.id && !unclaimer.permissions.has(PermissionFlagsBits.ManageChannels) && await staffNiveau(unclaimer.client, unclaimer) < 4) {
       ticketUserError(
         'Cannot unclaim ticket',
         'You can only unclaim your own tickets or need Manage Channels permission.',

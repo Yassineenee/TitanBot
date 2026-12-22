@@ -2,6 +2,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags, PermissionFlagsBits as P, TextDisplayBuilder } from 'discord.js';
 import { getGuildConfig } from './config/guildConfig.js';
 import { logkanaalVoor } from './logkanalen.js';
+import { staffVanaf } from './staff.js';
 import { logger } from '../utils/logger.js';
 
 const AANTAL = 8; // zoveel nieuwe accounts...
@@ -23,14 +24,14 @@ async function meld(client, guild, tekst, metKnop, ping) {
   const id = await logkanaalVoor(client, guild, 'member.join') ?? config.logging?.channels?.audit;
   const channel = guild.channels.cache.get(id);
   if (!channel) return void logger.warn('Anti-raid: geen kanaal voor de melding');
-  const rol = ping && config.modRole && guild.roles.cache.has(config.modRole) ? config.modRole : null;
-  const container = new ContainerBuilder().setAccentColor(ROOD).addTextDisplayComponents(new TextDisplayBuilder().setContent(`${tekst}${rol ? `\n<@&${rol}>` : ''}`));
+  const rollen = ping ? await staffVanaf(client, guild, 3) : [];
+  const container = new ContainerBuilder().setAccentColor(ROOD).addTextDisplayComponents(new TextDisplayBuilder().setContent(`${tekst}${rollen.length ? `\n${rollen.map((r) => `<@&${r}>`).join(' ')}` : ''}`));
   if (metKnop) {
     container.addActionRowComponents(new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('raidopen').setLabel('Verificatie weer openen').setEmoji('🔓').setStyle(ButtonStyle.Secondary),
     ));
   }
-  await channel.send({ flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { roles: rol ? [rol] : [] } });
+  await channel.send({ flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { roles: rollen } });
 }
 
 export async function sluit(client, guild, reden, ping = true) {

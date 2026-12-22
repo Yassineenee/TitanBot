@@ -10,7 +10,7 @@ import { logger } from '../utils/logger.js';
 
 const ROZE = 0xff73fa;
 const BOOST_BERICHTEN = [MessageType.GuildBoost, MessageType.GuildBoostTier1, MessageType.GuildBoostTier2, MessageType.GuildBoostTier3];
-const VERBODEN = /admin|moderator|beheer|eigenaar|owner|staff/;
+const VERBODEN = /admin|moderator|helper|seniormod|beheer|eigenaar|owner|staff/;
 const telSleutel = (guildId) => `guild:${guildId}:boosts`;
 const rolSleutel = (guildId) => `guild:${guildId}:boostrollen`;
 const kaal = (naam) => naam.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

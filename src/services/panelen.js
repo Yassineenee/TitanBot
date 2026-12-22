@@ -6,6 +6,7 @@ import {
 import { getGuildConfig } from './config/guildConfig.js';
 import { createTicket, getUserTicketCount } from './ticket.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
+import { STAFF, staffRollen } from './staff.js';
 import { logger } from '../utils/logger.js';
 
 export const HUISKLEUR = 0x43d17a;
@@ -52,7 +53,9 @@ export async function zorgVoorMenurollen(client, guild) {
 export async function ordenRollen(client, guild, plafond, eigenRolIds = []) {
   const ids = await client.db.get(sleutel(guild.id), {}) ?? {};
   const kleurIds = KLEUREN.map(({ naam }) => ids[naam]);
-  const rang = (role) => (eigenRolIds.includes(role.id) ? 2 : kleurIds.includes(role.id) ? 1 : 0);
+  const staff = await staffRollen(client, guild.id);
+  const staffIds = STAFF.map((rol) => staff[rol.sleutel]);
+  const rang = (role) => (staffIds.includes(role.id) ? 3 + staffIds.indexOf(role.id) : eigenRolIds.includes(role.id) ? 2 : kleurIds.includes(role.id) ? 1 : 0);
   await guild.roles.fetch(); // nieuwe rollen delen eerst positie 1, dus werk met de actuele stand
   const alle = [...guild.roles.cache.values()].filter((role) => role.id !== guild.id).sort((a, b) => a.comparePositionTo(b));
   const grens = alle.findIndex((role) => role.id === plafond.id);

@@ -5,6 +5,7 @@ import { getPrefixRestriction } from '../config/commands/prefixRestrictions.js';
 import { getCommandDefaultPermissions, memberMeetsCommandPermissions } from '../utils/permissionGuard.js';
 import { supportsPrefixExecution } from '../utils/messageAdapter.js';
 import { isCommandEnabled } from './commandAccessService.js';
+import { magStaffCommando, STAFF_ALIAS, STAFF_COMMANDOS, staffNiveau, voerStaffCommando, zoekLid } from './staff.js';
 import { vertaalCommando } from '../nl.js';
 import { logger } from '../utils/logger.js';
 
@@ -41,7 +42,7 @@ const VOORBEELD = {
 };
 const EXTRA = {
   poll: 'Zet een `|` tussen de vraag en de keuzes.', purge: 'Berichten ouder dan 14 dagen kan Discord niet zo verwijderen.',
-  timeout: 'Iemand kan zo lang niet typen of praten. Maximaal 28 dagen. Met `,unmute @naam` haal je het weg.',
+  timeout: 'Iemand kan zo lang niet typen of praten. Maximaal 28 dagen. Met `,untimeout @naam` haal je het weg.',
   warn: 'Met `,warnings @naam` zie je alle waarschuwingen van iemand.', ban: 'Met `,unban ID` maak je het ongedaan.',
   kick: 'Diegene kan met een nieuwe uitnodiging terugkomen.', lock: 'Met `,unlock` gaat het kanaal weer open.',
 };
@@ -76,7 +77,7 @@ function zoek(client, getypt) {
 const alleenSlash = (command) => !supportsPrefixExecution(command) || ALLEEN_SLASH.has(command.data.name)
   || getPrefixRestriction(command, [], resolveSubcommandAlias).blocked;
 
-const mag = (command, member, guildConfig) => memberMeetsCommandPermissions(member, getCommandDefaultPermissions(command.data), {
+const mag = async (command, member, guildConfig) => await magStaffCommando(member.client, member, command.data.name) ?? memberMeetsCommandPermissions(member, getCommandDefaultPermissions(command.data), {
   guildConfig, commandCategory: command.category,
 });
 
@@ -132,21 +133,23 @@ function uitleg(command, getypt, subnaam, melding) {
 }
 
 function eigenUitleg(naam) {
-  const { tekst, gebruik } = EIGEN[naam];
+  const { tekst, gebruik, voorbeeld } = EIGEN[naam] ?? STAFF_COMMANDOS[naam];
   return { embeds: [new EmbedBuilder().setColor(KLEUR).setTitle(`,${naam}`).setDescription(tekst)
-    .addFields({ name: 'Zo gebruik je het', value: gebruik.map((g) => `\`,${g}\``).join('\n') })] };
+    .addFields({ name: 'Zo gebruik je het', value: gebruik.map((g) => `\`,${g}\``).join('\n') + (voorbeeld ? `\nBijvoorbeeld: \`,${voorbeeld}\`` : '') })] };
 }
 
 async function overzicht(client, member, guildConfig) {
   const lijsten = GROEPEN.map(() => []);
   const slash = [];
   for (const command of new Set(client.commands.values())) {
-    if (!command.data?.toJSON || !mag(command, member, guildConfig)) continue;
+    if (!command.data?.toJSON || !await mag(command, member, guildConfig)) continue;
     const { name } = command.data;
     if (alleenSlash(command)) { slash.push(name); continue; }
     if (!await isCommandEnabled(client, member.guild.id, name, command.category)) continue;
     lijsten[GROEP_VAN[name] ?? GROEPEN.length - 1].push(name);
   }
+  const niveau = await staffNiveau(client, member);
+  for (const [naam, c] of Object.entries(STAFF_COMMANDOS)) if (niveau >= c.niveau) lijsten[0].push(naam);
   if (member.permissions.has(EIGEN.raid.recht)) lijsten[0].push('raid');
   if (member.permissions.has(EIGEN.test.recht)) lijsten[8].push('test');
   const toonLijst = (namen, teken) => namen.sort().map((n) => `\`${teken}${n}\``).join(' ').slice(0, 1024);
@@ -171,7 +174,7 @@ function afstand(a, b) {
   return d[a.length][b.length];
 }
 
-function lijktOp(client, getypt, magZien) {
+async function lijktOp(client, getypt, magZien) {
   if (getypt.length < 4) return null;
   const namen = new Set([...client.commands.keys(), ...Object.keys(commandAliases), ...Object.keys(NL_NAMEN)].filter((n) => n.length > 2));
   let beste = null;
@@ -179,22 +182,9 @@ function lijktOp(client, getypt, magZien) {
     const score = afstand(getypt, naam);
     if (score > (getypt.length > 6 ? 2 : 1) || (beste && score >= beste.score)) continue;
     const command = zoek(client, naam);
-    if (command && magZien(command)) beste = { naam, score };
+    if (command && await magZien(command)) beste = { naam, score };
   }
   return beste?.naam ?? null;
-}
-
-async function zoekLid(guild, invoer) {
-  const id = invoer.match(/^<@!?(\d{17,20})>$/)?.[1] ?? invoer.match(/^\d{17,20}$/)?.[0];
-  if (id) {
-    await guild.members.fetch(id).catch(() => null);
-    return await guild.client.users.fetch(id).catch(() => null) ? id : null;
-  }
-  const naam = invoer.replace(/^@/, '').toLowerCase();
-  if (naam.length < 2) return null;
-  await guild.members.fetch({ query: naam, limit: 10 }).catch(() => null);
-  const gevonden = guild.members.cache.filter((m) => [m.user.username, m.user.globalName, m.displayName].some((n) => n?.toLowerCase() === naam));
-  return gevonden.size === 1 ? gevonden.first().id : null;
 }
 
 /** 10m, 1u, 2d of 30 (minuten) -> minuten */
@@ -303,10 +293,20 @@ export async function leesKomma(message, client, guildConfig) {
     const over = tekst.replace(/^[,/]/, '').split(/\s+/);
     if (!over[0]) { await zeg(message, await overzicht(client, member, guildConfig)); return klaar; }
     const naam = over[0].toLowerCase();
+    const staf = STAFF_ALIAS[naam] ?? naam;
+    if (STAFF_COMMANDOS[staf] && await staffNiveau(client, member) >= STAFF_COMMANDOS[staf].niveau) { await zeg(message, eigenUitleg(staf)); return klaar; }
     if (EIGEN[naam]) { await zeg(message, eigenUitleg(naam)); return klaar; }
     const command = zoek(client, naam);
-    if (command && magZien(command)) await zeg(message, uitleg(command, naam, over[1]?.toLowerCase()));
+    if (command && await magZien(command)) await zeg(message, uitleg(command, naam, over[1]?.toLowerCase()));
     else await zeg(message, { content: 'Dat commando ken ik niet. Typ `,help` voor de lijst.' });
+    return klaar;
+  }
+
+  const staf = STAFF_ALIAS[getypt] ?? getypt;
+  if (STAFF_COMMANDOS[staf]) {
+    if (await staffNiveau(client, member) < STAFF_COMMANDOS[staf].niveau) await zeg(message, { content: '🔒 Dit commando is alleen voor het team.' });
+    else if (!tekst && !message.reference) await zeg(message, eigenUitleg(staf));
+    else await zeg(message, { content: await voerStaffCommando(message, client, staf, tekst) });
     return klaar;
   }
 
@@ -318,7 +318,7 @@ export async function leesKomma(message, client, guildConfig) {
 
   const command = zoek(client, getypt);
   if (!command && !SNEL_MUZIEK.has(getypt)) {
-    const bedoeld = lijktOp(client, getypt, magZien);
+    const bedoeld = await lijktOp(client, getypt, magZien);
     if (!bedoeld) return null;
     await zeg(message, uitleg(zoek(client, bedoeld), bedoeld, null, `\`,${getypt}\` bestaat niet. Bedoel je \`,${bedoeld}\`?`));
     return klaar;
@@ -328,7 +328,7 @@ export async function leesKomma(message, client, guildConfig) {
   if (!command) tekst = `${getypt} ${tekst}`.trim();
   if (!doel) return null;
   const toonNaam = command ? getypt : 'music';
-  if (!magZien(doel)) { await zeg(message, { content: '🔒 Dit commando is alleen voor het team.' }); return klaar; }
+  if (!await magZien(doel)) { await zeg(message, { content: '🔒 Dit commando is alleen voor het team.' }); return klaar; }
   if (alleenSlash(doel)) { await zeg(message, uitleg(doel, toonNaam)); return klaar; }
 
   const data = json(doel);
