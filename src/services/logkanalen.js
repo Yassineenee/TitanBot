@@ -102,6 +102,10 @@ export async function logLidWijziging(oud, nieuw) {
 }
 
 export async function logSpraak(oud, nieuw) {
+  // Een mute via rechtsklik. De bot logt zijn eigen ,mute al.
+  if (oud.channelId && nieuw.channelId && oud.serverMute !== nieuw.serverMute) {
+    logModeratie(nieuw.guild, 'moderation.mute', nieuw.member.user, AuditLogEvent.MemberUpdate, nieuw.serverMute ? 'Lid gemute in spraakkanaal' : 'Mute opgeheven');
+  }
   if (oud.channelId === nieuw.channelId) return;
   const { guild, member } = nieuw;
   const naam = (state) => `<#${state.channelId}> (${state.channel?.name ?? 'verwijderd'})`;

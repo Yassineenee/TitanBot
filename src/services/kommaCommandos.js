@@ -7,6 +7,7 @@ import { supportsPrefixExecution } from '../utils/messageAdapter.js';
 import { isCommandEnabled } from './commandAccessService.js';
 import { HULP } from './eigenKanaal.js';
 import { EIGENAAR, magStaffCommando, niveauVan, STAFF, staffRollen, STAFF_ALIAS, STAFF_COMMANDOS, staffNiveau, voerStaffCommando, zoekLid } from './staff.js';
+import { LEDEN_ALIAS, LEDEN_COMMANDOS, voerLedenCommando } from './ledenCommandos.js';
 import { vertaalCommando } from '../nl.js';
 import { logger } from '../utils/logger.js';
 
@@ -55,7 +56,7 @@ const EIGEN = {
 };
 const GROEPEN = [
   ['🛡️ Team', ['Moderation']], ['🎫 Tickets', ['Ticket']], ['💰 Geld', ['Economy']], ['🎮 Leuk', ['Fun', 'Birthday']],
-  ['⭐ Levels', ['Leveling']], ['🎵 Muziek', ['Music']], ['🎁 Giveaways', ['Giveaway']], ['🧰 Handig', ['Tools', 'Utility', 'Search', 'Core']],
+  ['⭐ Levels en activiteit', ['Leveling']], ['🎵 Muziek', ['Music']], ['🎁 Giveaways', ['Giveaway']], ['🧰 Handig', ['Tools', 'Utility', 'Search', 'Core']],
   ['⚙️ Instellen', ['Community', 'JoinToCreate', 'Logging', 'Reaction_roles', 'ServerStats', 'Verification', 'Welcome']],
 ];
 const GROEP_VAN = {
@@ -135,7 +136,7 @@ function uitleg(command, getypt, subnaam, melding) {
 }
 
 function eigenUitleg(naam) {
-  const { tekst, gebruik, voorbeeld } = EIGEN[naam] ?? STAFF_COMMANDOS[naam];
+  const { tekst, gebruik, voorbeeld } = EIGEN[naam] ?? LEDEN_COMMANDOS[naam] ?? STAFF_COMMANDOS[naam];
   return { embeds: [new EmbedBuilder().setColor(KLEUR).setTitle(`,${naam}`).setDescription(tekst)
     .addFields({ name: 'Zo gebruik je het', value: gebruik.map((g) => `\`,${g}\``).join('\n') + (voorbeeld ? `\nBijvoorbeeld: \`,${voorbeeld}\`` : '') })] };
 }
@@ -152,6 +153,7 @@ async function overzicht(client, member, guildConfig) {
   }
   const niveau = await staffNiveau(client, member);
   for (const [naam, c] of Object.entries(STAFF_COMMANDOS)) if (niveau >= c.niveau) lijsten[0].push(naam);
+  lijsten[4].push(...Object.keys(LEDEN_COMMANDOS));
   if (member.permissions.has(EIGEN.raid.recht)) lijsten[0].push('raid');
   if (member.permissions.has(EIGEN.test.recht)) lijsten[8].push('test');
   const toonLijst = (namen, teken) => namen.sort().map((n) => `\`${teken}${n}\``).join(' ').slice(0, 1024);
@@ -181,6 +183,7 @@ export async function commandoLijst(client, guild) {
     (niveau ? team[niveau - 1] : lijsten[GROEP_VAN[data.name] ?? GROEPEN.length - 1]).push(...regels);
   }
   for (const c of Object.values(STAFF_COMMANDOS)) team[c.niveau - 1].push(`\`,${c.gebruik[0]}\` - ${c.tekst.split('\n')[0]}`);
+  for (const c of Object.values(LEDEN_COMMANDOS)) lijsten[4].push(`${c.gebruik.map((g) => `\`,${g}\``).join(' / ')} - ${c.tekst}`);
   team[2].push(`\`,raid aan\` / \`,raid uit\` - ${EIGEN.raid.tekst}`);
   team[EIGENAAR - 1].push(`\`,test welkom\` / \`,test boost\` / \`,test rechten\` - ${EIGEN.test.tekst}`);
   const groepen = [
@@ -321,6 +324,9 @@ async function lees(opties, tekst, message, commandoNaam) {
  * of { commandName, args } om uit te voeren. De rechten worden daarna nog een keer gecontroleerd.
  */
 export async function leesKomma(message, client, guildConfig) {
+  // Zoals bij Statbot: S?me en S?top.
+  const statbot = message.content.match(/^s\?\s?(me|top|m)(?:\s+([\s\S]*))?$/i);
+  if (statbot) { await zeg(message, await voerLedenCommando(message, client, statbot[1].toLowerCase() === 'top' ? 'actief' : 'me', (statbot[2] ?? '').trim())); return { klaar: true }; }
   const match = message.content.match(/^,([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   const getypt = match[1].toLowerCase();
@@ -333,6 +339,8 @@ export async function leesKomma(message, client, guildConfig) {
     const over = tekst.replace(/^[,/]/, '').split(/\s+/);
     if (!over[0]) { await zeg(message, await overzicht(client, member, guildConfig)); return klaar; }
     const naam = over[0].toLowerCase();
+    const vanLeden = LEDEN_ALIAS[naam] ?? naam;
+    if (LEDEN_COMMANDOS[vanLeden]) { await zeg(message, eigenUitleg(vanLeden)); return klaar; }
     const staf = STAFF_ALIAS[naam] ?? naam;
     if (STAFF_COMMANDOS[staf] && await staffNiveau(client, member) >= STAFF_COMMANDOS[staf].niveau) { await zeg(message, eigenUitleg(staf)); return klaar; }
     if (EIGEN[naam]) { await zeg(message, eigenUitleg(naam)); return klaar; }
@@ -341,6 +349,9 @@ export async function leesKomma(message, client, guildConfig) {
     else await zeg(message, { content: 'Dat commando ken ik niet. Typ `,help` voor de lijst.' });
     return klaar;
   }
+
+  const vanLeden = LEDEN_ALIAS[getypt] ?? getypt;
+  if (LEDEN_COMMANDOS[vanLeden]) { await zeg(message, await voerLedenCommando(message, client, vanLeden, tekst)); return klaar; }
 
   const staf = STAFF_ALIAS[getypt] ?? getypt;
   if (STAFF_COMMANDOS[staf]) {

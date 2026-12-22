@@ -6,7 +6,7 @@ import { logger } from '../utils/logger.js';
 
 // Pas laden als er een kaart nodig is: gaat dat mis, dan blijft de rest van de bot werken.
 let tekenaar;
-const laadTekenaar = () => {
+export const laadTekenaar = () => {
   tekenaar ??= import('@napi-rs/canvas').then((canvas) => {
     for (const [bestand, naam] of [['Inter-Bold.otf', 'KaartVet'], ['Inter-Medium.otf', 'KaartGewoon']]) {
       canvas.GlobalFonts.registerFromPath(fileURLToPath(new URL(`../utils/${bestand}`, import.meta.url)), naam);
@@ -22,7 +22,7 @@ export function leesbareNaam(member) {
   return /[\p{L}\p{N}]/u.test(naam) ? naam : member.user.username;
 }
 
-async function haalAvatar(member) {
+export async function haalAvatar(member) {
   const response = await fetch(member.displayAvatarURL({ extension: 'png', size: 512, forceStatic: true }), { signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error(`avatar gaf status ${response.status}`);
   const { loadImage } = await laadTekenaar();
