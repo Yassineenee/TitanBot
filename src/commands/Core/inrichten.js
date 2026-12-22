@@ -5,7 +5,7 @@ import { activateCountingGame, getCountingGameConfig } from '../../services/coun
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { eigenRolIds } from '../../services/boosts.js';
 import { KLEUREN, kleurRollen, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
-import { kanGlimmen, kleurenVoor, STIJLEN } from '../../services/rolstijl.js';
+import { kanGlimmen, rolKleuren, STIJLEN } from '../../services/rolstijl.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
 import { getLevelingConfig, saveLevelingConfig } from '../../services/leveling/leveling.js';
@@ -366,10 +366,10 @@ export default {
       const booster = guild.roles.cache.find((r) => r.tags?.premiumSubscriberRole);
       const wie = { ...staff, ...rollen, lid, booster, bot: mod, ...Object.fromEntries(Object.entries(kleurIds).map(([naam, id]) => [naam, guild.roles.cache.get(id)])) };
       let aantal = 0;
-      for (const [sleutel, stijl] of Object.entries(STIJLEN)) {
+      for (const sleutel of Object.keys(STIJLEN)) {
         const role = wie[sleutel];
         if (!role) continue;
-        const colors = kleurenVoor(guild, stijl);
+        const colors = rolKleuren(guild, sleutel);
         const hash = vingerafdruk([role.id, colors]);
         if (!opnieuw('rollen') && stand.delen[`stijl:${sleutel}`] === hash) continue;
         try {
