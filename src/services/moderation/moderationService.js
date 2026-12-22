@@ -160,10 +160,7 @@ export class ModerationService {
       } else {
 
         const isOwner = guild.ownerId === moderator.id;
-        const hasHighPerms = moderator.permissions.has([
-            PermissionFlagsBits.ManageGuild,
-            PermissionFlagsBits.Administrator
-        ]);
+        const hasHighPerms = moderator.permissions.has(PermissionFlagsBits.BanMembers);
 
         if (!isOwner && !hasHighPerms) {
             throw new TitanBotError(
