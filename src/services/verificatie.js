@@ -7,6 +7,7 @@ import { randomInt } from 'node:crypto';
 import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
 import { checkRateLimit } from '../utils/rateLimiter.js';
 import { logger } from '../utils/logger.js';
+import { dichtTot } from './antiraid.js';
 import { logGeverifieerd } from './logkanalen.js';
 import { HUISKLEUR, plaatsOfVernieuw } from './panelen.js';
 import { stuurWelkom } from './welkomstkaart.js';
@@ -35,11 +36,15 @@ export function verificatiePaneel(regelsId) {
   };
 }
 
+const dichtTekst = (tot) => `De verificatie is even dicht. Probeer het <t:${Math.floor(tot / 1000)}:R> opnieuw.`;
+
 export async function openVerificatie(interaction, client) {
   const stand = await poort(client, interaction.guildId);
   if (interaction.member.roles.cache.has(stand?.rolId)) {
     return void await interaction.reply({ content: 'Je bent al geverifieerd.', flags: MessageFlags.Ephemeral });
   }
+  const dicht = await dichtTot(client, interaction.guildId);
+  if (dicht) return void await interaction.reply({ content: dichtTekst(dicht), flags: MessageFlags.Ephemeral });
   const [a, b] = [randomInt(2, 10), randomInt(2, 10)];
   await interaction.showModal(new ModalBuilder().setCustomId(`verifieer_modal:${a}:${b}`).setTitle('Verifiëren').addLabelComponents(
     new LabelBuilder().setLabel(`Hoeveel is ${a} + ${b}?`).setDescription('Zo weten we dat je geen bot bent').setTextInputComponent(
@@ -52,6 +57,8 @@ export async function rondVerificatieAf(interaction, client, [a, b]) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const { guild, member } = interaction;
   try {
+    const dicht = await dichtTot(client, guild.id);
+    if (dicht) return void await interaction.editReply(dichtTekst(dicht));
     if (!await checkRateLimit(`${member.id}:verifieer`, 5, 60_000)) return void await interaction.editReply('Te veel pogingen. Wacht even een minuut.');
     if (Number(interaction.fields.getTextInputValue('antwoord').trim()) !== Number(a) + Number(b)) {
       return void await interaction.editReply('Dat klopt niet. Klik nog een keer op de knop voor een nieuwe som.');
