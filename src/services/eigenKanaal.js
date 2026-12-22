@@ -326,7 +326,7 @@ export async function behandelBericht(message, client) {
     const { guild, member } = message;
     const channel = member?.voice.channel;
     const info = channel ? await getTemporaryChannelInfo(client, guild.id, channel.id) : null;
-    if (!info) return await zeg('Ga eerst in je eigen spraakkanaal zitten. Dat maak je met **➕・nieuw kanaal**.'), true;
+    if (!info) return await zeg('Ga eerst in je eigen spraakkanaal zitten. Dat maak je met **nieuw kanaal**.'), true;
     if (actie !== 'claim' && info.ownerId !== member.id && !member.permissions.has(P.ManageChannels)) {
       return await zeg(`Alleen de eigenaar (<@${info.ownerId}>) kan dit kanaal bedienen.`), true;
     }
