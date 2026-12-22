@@ -24,6 +24,7 @@ const PERM_ROLLEN = [
   { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
   // als: krijgt in de kanalen hetzelfde als die andere rol. apart: eigen groep in de ledenlijst.
   { sleutel: 'vip', naam: '💎 VIP', color: 0x22d3ee, rechten: [], als: 'pic', apart: true },
+  { sleutel: 'week', naam: '🏆 Meest actief', color: 0xf97316, rechten: [], apart: true },
   { sleutel: 'og', naam: '👑 OG', color: 0xfacc15, rechten: [], als: 'pic', apart: true },
 ];
 
