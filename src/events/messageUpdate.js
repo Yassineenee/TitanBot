@@ -1,6 +1,7 @@
 import { Events } from 'discord.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { logger } from '../utils/logger.js';
+import { onthoudBewerkt } from '../services/snipe.js';
 import { logBestanden } from '../services/bestandskopie.js';
 import { formatLogLine } from '../utils/logging/logEmbeds.js';
 
@@ -19,6 +20,7 @@ export default {
       if (weg.length) await logBestanden(newMessage, weg, 'Bestand uit bericht gehaald');
 
       if (oldMessage.content === newMessage.content) return;
+      onthoudBewerkt(oldMessage, newMessage);
 
       const metaLines = [
         formatLogLine('Channel', newMessage.channel ? `${newMessage.channel.name} ${newMessage.channel.toString()}` : 'Unknown'),

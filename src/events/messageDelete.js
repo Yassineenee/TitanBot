@@ -2,6 +2,7 @@ import { Events } from 'discord.js';
 import { logEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { logger } from '../utils/logger.js';
 import { getReactionRoleMessage, deleteReactionRoleMessage } from '../services/reactionRoleService.js';
+import { onthoudVerwijderd } from '../services/snipe.js';
 import { haalKopieen, stuurRest } from '../services/bestandskopie.js';
 import { formatLogLine } from '../utils/logging/logEmbeds.js';
 
@@ -45,6 +46,7 @@ export default {
       }
 
       if (message.author?.bot) return;
+      onthoudVerwijderd(message);
 
       const metaLines = [
         formatLogLine('Channel', message.channel ? `${message.channel.name} ${message.channel.toString()}` : 'Unknown'),
