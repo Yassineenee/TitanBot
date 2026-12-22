@@ -115,13 +115,15 @@ export async function rechtenOverzicht(client, guild) {
   const regels = [`${'kanaal'.padEnd(14)}nieuw | lid: ziet  typt  foto  praat ping`];
   const kanalen = [...guild.channels.cache.values()].filter((c) => c.parentId && !c.isThread())
     .sort((a, b) => (a.parent.rawPosition - b.parent.rawPosition) || (a.isVoiceBased() - b.isVoiceBased()) || (a.rawPosition - b.rawPosition));
+  const dicht = [];
   for (const channel of kanalen) {
     const nieuw = channel.permissionsFor(iedereen);
     const gewoon = channel.permissionsFor(lid ?? iedereen);
     const zien = gewoon.has(P.ViewChannel);
-    regels.push(`${channel.name.split('・').at(-1).slice(0, 13).padEnd(14)}${(nieuw.has(P.ViewChannel) ? 'ziet' : '-').padEnd(6)}|      ${teken(gewoon, zien, P.ViewChannel)}${teken(gewoon, zien, P.SendMessages)}${teken(gewoon, zien, P.AttachFiles)}${channel.isVoiceBased() ? teken(gewoon, zien, P.Speak) : '      '}${gewoon.has(P.MentionEveryone) ? 'JA' : 'nee'}`);
+    if (!zien && !nieuw.has(P.ViewChannel)) { dicht.push(channel.name.split('・').at(-1)); continue; }
+    regels.push(`${channel.name.split('・').at(-1).slice(0, 13).padEnd(14)}${(nieuw.has(P.ViewChannel) ? 'ziet' : '-').padEnd(6)}|      ${teken(gewoon, zien, P.ViewChannel)}${teken(gewoon, zien, P.SendMessages)}${teken(gewoon, zien && gewoon.has(P.SendMessages), P.AttachFiles)}${channel.isVoiceBased() ? teken(gewoon, zien, P.Speak) : '      '}${gewoon.has(P.MentionEveryone) ? 'JA' : 'nee'}`);
   }
   const rollen = [...guild.roles.cache.values()].filter((r) => !r.managed && r.id !== guild.id && (r.permissions.bitfield & ~(LEDENRECHTEN.bitfield | P.ViewChannel)) !== 0n)
     .map((r) => `${r.name}: ${new PermissionsBitField(r.permissions.bitfield & ~(LEDENRECHTEN.bitfield | P.ViewChannel)).toArray().join(', ')}`);
-  return `\`\`\`\n${regels.join('\n')}\n\`\`\`\n@everyone pingen: nieuw ${ping(iedereen)}, lid ${lid ? ping(lid) : '?'}\n**Rollen met extra rechten**\n${rollen.join('\n') || 'geen'}`.slice(0, 2000);
+  return `\`\`\`\n${regels.join('\n')}\n\`\`\`\nAlleen voor het team: ${dicht.join(', ')}\nIedereen pingen: nieuw ${ping(iedereen)}, lid ${lid ? ping(lid) : '?'}\n**Rollen met extra rechten**\n${rollen.join('\n') || 'geen'}`.slice(0, 2000);
 }
