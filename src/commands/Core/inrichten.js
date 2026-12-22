@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto';
 import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { getConfiguration, initializeJoinToCreate } from '../../services/joinToCreateService.js';
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { eigenRolIds } from '../../services/boosts.js';
-import { ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { KLEUREN, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
-import { poort, zetPoortAan } from '../../services/verificatie.js';
+import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
 import { logger } from '../../utils/logger.js';
@@ -66,11 +67,24 @@ const INDELING = [
 
 const volleNaam = (item) => (item.emoji ? `${item.emoji}・${item.naam}` : item.naam);
 
+const DELEN = [
+  { name: 'Kanalen', value: 'kanalen' },
+  { name: 'Rollen en rollenmenu', value: 'rollen' },
+  { name: 'Ticketmenu', value: 'tickets' },
+  { name: 'Verificatie', value: 'verificatie' },
+  { name: 'Logkanalen', value: 'logs' },
+  { name: 'Alles (zet ook je eigen wijzigingen terug)', value: 'alles' },
+];
+
+const vingerafdruk = (vorm) => createHash('sha1').update(JSON.stringify(vorm)).digest('hex').slice(0, 12);
+const som = (bits) => bits.reduce((totaal, bit) => totaal | bit, 0n);
+
 export default {
   data: new SlashCommandBuilder()
-    .setName('inrichten')
-    .setDescription('Maak de standaardkanalen van de server aan (alleen beheerders)')
-    .setDefaultMemberPermissions(P.Administrator),
+    .setName('update')
+    .setDescription('Voeg toe wat nieuw is in de bot, de rest blijft zoals het is (alleen beheerders)')
+    .setDefaultMemberPermissions(P.Administrator)
+    .addStringOption((option) => option.setName('onderdeel').setDescription('Zet één onderdeel opnieuw goed; leeg = alleen wat nieuw is').addChoices(...DELEN)),
   category: 'Core',
 
   async execute(interaction, _config, client) {
@@ -80,42 +94,71 @@ export default {
     }
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
+    const keuze = interaction.options?.getString('onderdeel') ?? null;
+    const opnieuw = (deel) => keuze === 'alles' || keuze === deel;
+    // Met een gekozen onderdeel blijft al het andere ongemoeid.
+    const meedoen = (deel) => !keuze || opnieuw(deel);
+    const reason = '/update';
+
+    // stand: wat er de vorige keer is toegepast. Alleen verschillen daarmee worden uitgevoerd,
+    // dus wat iemand zelf hernoemt, verplaatst of verwijdert, blijft zo.
+    const standSleutel = `guild:${guild.id}:stand`;
+    const bewaard = await client.db.get(standSleutel, null);
+    // Al ingericht met het oude commando: dan is de huidige server het beginpunt.
+    const beginpunt = !bewaard && Boolean(await poort(client, guild.id));
+    const stand = { kanalen: {}, rollen: {}, delen: {}, ...bewaard };
+
     const channels = await guild.channels.fetch();
+    await guild.roles.fetch();
     const bot = guild.members.me ?? await guild.members.fetchMe();
     const modRole = (await getGuildConfig(client, guild.id))?.modRole;
-    const team = [bot.id, ...(modRole && guild.roles.cache.has(modRole) ? [modRole] : [])];
+    const mod = modRole ? guild.roles.cache.get(modRole) : null;
+    const team = [bot.id, ...(mod ? [mod.id] : [])];
+    const nieuw = [];
+    const gewijzigd = [];
     const fouten = [];
-    const result = {};
-    let gemaakt = 0;
-    let aangepast = 0;
+    const mislukt = (naam, error) => {
+      logger.error(`Update mislukt voor ${naam}:`, error);
+      fouten.push(`${naam}: ${error.userMessage ?? error.message}`);
+    };
+
+    /** Voert een onderdeel alleen uit als de inhoud anders is dan de vorige keer, of als erom gevraagd is. */
+    const deel = async (sleutel, groep, label, vorm, actie, moet = false) => {
+      const hash = vingerafdruk(vorm);
+      if (beginpunt && !opnieuw(groep) && !moet) { stand.delen[sleutel] = hash; return; }
+      if (!opnieuw(groep) && !moet && (!meedoen(groep) || stand.delen[sleutel] === hash)) return;
+      try {
+        await actie();
+        stand.delen[sleutel] = hash;
+        gewijzigd.push(label);
+      } catch (error) {
+        mislukt(label, error);
+      }
+    };
 
     const botRechten = bot.permissions;
     const lid = guild.roles.cache.get((await poort(client, guild.id))?.rolId) ?? guild.roles.cache.find((r) => r.name === 'Lid' && !r.managed);
+
     // Rollen eerst: daarna pas verliest iedereen de rechten die bij de rol horen.
     const rollen = {};
-    try {
-      const alleRollen = await guild.roles.fetch();
+    for (const { sleutel, naam } of PERM_ROLLEN) {
+      rollen[sleutel] = guild.roles.cache.get(stand.rollen[sleutel]) ?? guild.roles.cache.find((r) => r.name === naam);
+      if (rollen[sleutel]) stand.rollen[sleutel] = rollen[sleutel].id;
+    }
+    await deel('permrollen', 'rollen', 'Rollen met extra rechten', PERM_ROLLEN.map((r) => [r.naam, String(som(r.rechten))]), async () => {
       for (const { sleutel, naam, color, rechten } of PERM_ROLLEN) {
-        rollen[sleutel] = alleRollen.find((r) => r.name === naam);
-        if (!rollen[sleutel]) {
-          rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, permissions: rechten.filter((bit) => botRechten.has(bit)), reason: '/inrichten' });
-          gemaakt++;
-        }
+        if (rollen[sleutel] || (stand.rollen[sleutel] && !opnieuw('rollen'))) continue; // zelf verwijderd: niet terugzetten
+        rollen[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, permissions: rechten.filter((bit) => botRechten.has(bit)), reason });
+        stand.rollen[sleutel] = rollen[sleutel].id;
+        nieuw.push(`rol ${naam}`);
       }
       const verdiend = PERM_ROLLEN.flatMap((r) => r.rechten).filter((bit) => botRechten.has(bit));
-      const mod = modRole && guild.roles.cache.get(modRole);
-      if (mod && !verdiend.every((bit) => mod.permissions.has(bit))) await mod.setPermissions(mod.permissions.add(...verdiend), '/inrichten');
+      if (mod && !verdiend.every((bit) => mod.permissions.has(bit))) await mod.setPermissions(mod.permissions.add(...verdiend), reason);
       const iedereen = guild.roles.everyone;
-      if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), '/inrichten');
-    } catch (error) {
-      logger.error('Rollen inrichten mislukt:', error);
-      fouten.push(`Rollen: ${error.message}`);
-    }
+      if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), reason);
+    });
 
-    // Discord weigert rechten die de bot zelf niet heeft. Die heeft iedereen dan ook niet, dus overslaan kan.
-    const eigen = (bits) => bits.filter((bit) => botRechten.has(bit));
-    const rechtenVoor = ({ deny: verboden = [], ...item }) => {
-      const deny = eigen(verboden);
+    const rechtenVoor = ({ deny = [], ...item }) => {
       // De OwO-bot ziet alleen zijn eigen kanaal.
       const owo = owoRol(guild);
       const owoRecht = owo ? [{ id: owo.id, [item.owo ? 'allow' : 'deny']: [P.ViewChannel] }] : [];
@@ -131,114 +174,156 @@ export default {
         ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
       ];
     };
+    // Discord weigert rechten die de bot zelf niet heeft. Die heeft iedereen dan ook niet, dus overslaan kan.
+    const eigen = (bits = []) => bits.filter((bit) => botRechten.has(bit));
+
     const kaleNaam = (channel) => channel.name.split('・').at(-1);
     const zoek = (type, item) => channels.find((c) => c?.type === type && (item.teller ? kaleNaam(c).startsWith(item.naam) : kaleNaam(c) === item.naam))
       ?? (item.oud && channels.find((c) => c?.type === type && kaleNaam(c) === item.oud));
 
-    const zorgVoor = async (item, type, parent) => {
-      const naam = item.teller ? `${volleNaam(item)} ${item.teller(guild)}` : volleNaam(item);
+    const zorgVoor = async (item, type, parent, vorige) => {
+      const label = volleNaam(item);
+      const naam = item.teller ? `${label} ${item.teller(guild)}` : label;
+      const lijst = rechtenVoor(item);
+      const nu = {
+        naam: label, topic: item.topic ?? null, traag: item.traag ?? 0, groep: parent?.naam ?? null,
+        rechten: Object.fromEntries(lijst.map(({ id, allow = [], deny = [] }) => [id, [String(som(allow)), String(som(deny))]])),
+      };
+      const vast = opnieuw('kanalen');
+      const oud = stand.kanalen[item.naam] ?? stand.kanalen[item.oud];
+      const bestaand = channels.get(oud?.id) ?? zoek(type, item) ?? null;
+      const onthoud = (channel) => {
+        if (item.oud && item.oud !== item.naam) delete stand.kanalen[item.oud];
+        stand.kanalen[item.naam] = { id: channel?.id ?? oud?.id ?? null, ...nu };
+        return channel;
+      };
       try {
-        const bestaand = zoek(type, item);
-        const permissionOverwrites = rechtenVoor(item);
-        const extra = { ...(item.topic && { topic: item.topic }), ...(item.traag && { rateLimitPerUser: item.traag }) };
+        if (beginpunt && !vast) return onthoud(bestaand);
+        if (!meedoen('kanalen') && !(keuze === 'logs' && nu.groep === '» Team')) return bestaand;
         if (!bestaand) {
-          const channel = await guild.channels.create({ name: naam, type, parent: parent?.id, permissionOverwrites, ...extra, reason: '/inrichten' });
+          if (oud && !vast && keuze !== 'logs') return null; // zelf verwijderd: niet terugzetten
+          const channel = await guild.channels.create({
+            name: naam, type, parent: parent?.channel?.id, reason,
+            permissionOverwrites: lijst.map(({ id, allow, deny }) => ({ id, allow: eigen(allow), deny: eigen(deny) })),
+            ...(nu.topic && { topic: nu.topic }), ...(nu.traag && { rateLimitPerUser: nu.traag }),
+          });
           channels.set(channel.id, channel);
-          gemaakt++;
-          return channel;
+          if (type !== CATEGORY && vorige) await channel.setPosition(vorige.position + 1).catch(() => {});
+          nieuw.push(label);
+          return onthoud(channel);
         }
-        const changes = Object.fromEntries(Object.entries(extra).filter(([key, value]) => bestaand[key] !== value));
-        if (bestaand.name !== naam) changes.name = naam;
-        if (parent && bestaand.parentId !== parent.id) changes.parent = parent.id;
-        let anders = Object.keys(changes).length > 0;
-        if (anders) await bestaand.edit({ ...changes, lockPermissions: false, reason: '/inrichten' });
-        for (const { id, allow = [], deny = [] } of permissionOverwrites) {
-          const nu = bestaand.permissionOverwrites.cache.get(id);
-          if (nu && allow.every((bit) => nu.allow.has(bit)) && deny.every((bit) => nu.deny.has(bit))) continue;
-          const waarden = Object.fromEntries(Object.entries(P)
-            .filter(([, bit]) => allow.includes(bit) || deny.includes(bit))
-            .map(([recht, bit]) => [recht, allow.includes(bit)]));
-          await bestaand.permissionOverwrites.edit(id, waarden, { reason: '/inrichten' });
-          anders = true;
+
+        const anders = (veld) => vast || !oud || oud[veld] !== nu[veld];
+        const changes = {};
+        if (anders('naam') && bestaand.name !== naam) changes.name = naam;
+        if (anders('topic') && type === TEXT && (bestaand.topic ?? null) !== nu.topic) changes.topic = nu.topic;
+        if (anders('traag') && type === TEXT && (bestaand.rateLimitPerUser ?? 0) !== nu.traag) changes.rateLimitPerUser = nu.traag;
+        if (anders('groep') && parent?.channel && bestaand.parentId !== parent.channel.id) changes.parent = parent.channel.id;
+        let gedaan = Object.keys(changes).length > 0;
+        if (gedaan) await bestaand.edit({ ...changes, lockPermissions: false, reason });
+
+        for (const { id, allow = [], deny = [] } of lijst) {
+          const was = oud?.rechten?.[id];
+          if (!vast && was && String(was) === String(nu.rechten[id])) continue;
+          const eerder = was ? BigInt(was[0]) | BigInt(was[1]) : 0n;
+          const waarden = {};
+          for (const [recht, bit] of Object.entries(P)) {
+            if (!botRechten.has(bit)) continue;
+            if (allow.includes(bit)) waarden[recht] = true;
+            else if (deny.includes(bit)) waarden[recht] = false;
+            else if (eerder & bit) waarden[recht] = null; // hoort er niet meer bij
+          }
+          const staat = bestaand.permissionOverwrites.cache.get(id);
+          const klopt = Object.entries(waarden).every(([recht, waarde]) => (waarde === null
+            ? !staat?.allow.has(P[recht]) && !staat?.deny.has(P[recht])
+            : staat?.[waarde ? 'allow' : 'deny'].has(P[recht])));
+          if (klopt) continue;
+          await bestaand.permissionOverwrites.edit(id, waarden, { reason });
+          gedaan = true;
         }
-        if (anders) aangepast++;
-        return bestaand;
+        if (gedaan) gewijzigd.push(label);
+        return onthoud(bestaand);
       } catch (error) {
-        logger.error(`Inrichten mislukt voor ${naam}:`, error);
-        fouten.push(`${naam}: ${error.message}`);
-        return null;
+        mislukt(label, error);
+        return bestaand;
       }
     };
 
+    const result = {};
     const volgorde = [];
+    let vorigeGroep = null;
     for (const groep of INDELING) {
-      const category = await zorgVoor(groep, CATEGORY);
-      if (!category) continue;
-      volgorde.push({ channel: category.id, position: volgorde.length });
+      const category = await zorgVoor(groep, CATEGORY, null, vorigeGroep);
+      vorigeGroep = category ?? vorigeGroep;
+      if (category) volgorde.push({ channel: category.id, position: volgorde.length });
+      let vorige = null;
       for (const [index, item] of groep.kanalen.entries()) {
-        const channel = await zorgVoor(item, item.type ?? TEXT, category);
+        const channel = await zorgVoor(item, item.type ?? TEXT, { naam: groep.naam, channel: category }, vorige);
         if (!channel) continue;
+        vorige = channel;
         result[item.naam] = channel;
         volgorde.push({ channel: channel.id, position: index });
       }
     }
-    await guild.channels.setPositions(volgorde).catch((error) => fouten.push(`Volgorde: ${error.message}`));
+    // De volgorde van de hele server zetten we alleen als daar echt om gevraagd is, of bij een nieuwe server.
+    if (opnieuw('kanalen') || (!bewaard && !beginpunt)) await guild.channels.setPositions(volgorde).catch((error) => mislukt('Volgorde', error));
 
-    // Koppel de functies van de bot aan de nieuwe kanalen.
-    const koppel = async (naam, actie) => {
-      try { await actie(); } catch (error) { fouten.push(`${naam}: ${error.userMessage ?? error.message}`); }
-    };
-    await koppel('Ledenteller', async () => {
-      const channel = result['Leden:'];
+    // Koppel de functies van de bot aan kanalen die er net bij zijn gekomen.
+    const netGemaakt = (naam) => nieuw.some((label) => label.endsWith(`・${naam}`)) || keuze === 'alles';
+    if (result['Leden:'] && netGemaakt('Leden:')) {
       const counters = await getServerCounters(client, guild.id);
-      if (channel && !counters.some((c) => c.channelId === channel.id)) {
+      if (!counters.some((c) => c.channelId === result['Leden:'].id)) {
         await saveServerCounters(client, guild.id, [...counters, {
-          id: `${Date.now()}`, type: 'members', channelId: channel.id, guildId: guild.id, createdAt: new Date().toISOString(), enabled: true,
-        }]);
+          id: `${Date.now()}`, type: 'members', channelId: result['Leden:'].id, guildId: guild.id, createdAt: new Date().toISOString(), enabled: true,
+        }]).catch((error) => mislukt('Ledenteller', error));
       }
-    });
-    await koppel('Telspel', async () => {
-      const channel = result['tellen'];
+    }
+    if (result.tellen && netGemaakt('tellen')) {
       const config = await getCountingGameConfig(client, guild.id);
-      if (channel && !config?.enabled) await activateCountingGame(client, guild.id, channel.id);
-    });
-    await koppel('Nieuw kanaal', async () => {
-      const channel = result['nieuw kanaal'];
+      if (!config?.enabled || !channels.has(config.channelId)) await activateCountingGame(client, guild.id, result.tellen.id).catch((error) => mislukt('Telspel', error));
+    }
+    if (result['nieuw kanaal'] && netGemaakt('nieuw kanaal')) {
       const config = await getConfiguration(client, guild.id);
-      if (channel && !config.triggerChannels?.length) {
-        await initializeJoinToCreate(client, guild.id, channel.id, {
-          nameTemplate: "🔊 {display_name}'s kanaal", userLimit: 0, bitrate: 64000, categoryId: channel.parentId,
-        });
+      if (!config.triggerChannels?.length) {
+        await initializeJoinToCreate(client, guild.id, result['nieuw kanaal'].id, {
+          nameTemplate: "🔊 {display_name}'s kanaal", userLimit: 0, bitrate: 64000, categoryId: result['nieuw kanaal'].parentId,
+        }).catch((error) => mislukt('Nieuw kanaal', error));
       }
-    });
+    }
 
-    await koppel('Logkanalen', async () => {
+    await deel('logs', 'logs', 'Logkanalen', LOGKANALEN.map(({ naam, soorten }) => [naam, soorten, result[naam]?.id ?? null]), async () => {
       await bewaarLogkanalen(client, guild.id, result);
       const config = await getGuildConfig(client, guild.id);
       if (result['ticket-logs'] && config.ticketLogsChannelId !== result['ticket-logs'].id) {
         await setGuildConfig(client, guild.id, { ...config, ticketLogsChannelId: result['ticket-logs'].id });
       }
     });
-    await koppel('Verificatie', () => zetPoortAan(client, guild, {
-      channel: result.verificatie, regels: result.regels, lid, mod: modRole && guild.roles.cache.get(modRole),
-    }));
-    await koppel('Rollenmenu', async () => {
-      gemaakt += await zorgVoorMenurollen(client, guild);
-      await ordenRollen(client, guild, (modRole && guild.roles.cache.get(modRole)) ?? bot.roles.highest, await eigenRolIds(client, guild.id));
+    if (result.verificatie || !bewaard) {
+      await deel('verificatie', 'verificatie', 'Verificatie', [verificatiePaneel(result.regels?.id).components, String(LEDENRECHTEN.bitfield), result.verificatie?.id ?? null],
+        () => zetPoortAan(client, guild, { channel: result.verificatie, regels: result.regels, lid, mod }));
+    }
+    await deel('rollenmenu', 'rollen', 'Rollenmenu', [MELDINGEN, KLEUREN, rollenPaneel().components, result.rollen?.id ?? null], async () => {
+      await zorgVoorMenurollen(client, guild);
+      await ordenRollen(client, guild, mod ?? bot.roles.highest, await eigenRolIds(client, guild.id));
       const sleutel = `guild:${guild.id}:rollenpaneel`;
       if (result.rollen) await client.db.set(sleutel, (await plaatsOfVernieuw(result.rollen, await client.db.get(sleutel, null), rollenPaneel())).id);
     });
-    await koppel('Ticketmenu', async () => {
-      const config = await getGuildConfig(client, guild.id);
-      if (!result.support) return;
-      const bericht = await plaatsOfVernieuw(result.support, config.ticketPanelChannelId === result.support.id && config.ticketPanelMessageId, ticketPaneel());
-      if (config.ticketPanelMessageId !== bericht.id) {
-        await setGuildConfig(client, guild.id, { ...config, ticketPanelChannelId: result.support.id, ticketPanelMessageId: bericht.id });
-      }
-    });
+    if (result.support) {
+      await deel('tickets', 'tickets', 'Ticketmenu', [ticketPaneel().components, result.support.id], async () => {
+        const config = await getGuildConfig(client, guild.id);
+        const bericht = await plaatsOfVernieuw(result.support, config.ticketPanelChannelId === result.support.id && config.ticketPanelMessageId, ticketPaneel());
+        if (config.ticketPanelMessageId !== bericht.id) {
+          await setGuildConfig(client, guild.id, { ...config, ticketPanelChannelId: result.support.id, ticketPanelMessageId: bericht.id });
+        }
+      });
+    }
+    await client.db.set(standSleutel, stand);
 
-    const regels = [`Klaar! ${gemaakt} gemaakt, ${aangepast} aangepast.`];
-    if (fouten.length) regels.push('', 'Niet gelukt:', ...fouten.map((f) => `• ${f}`));
+    const regels = [];
+    if (nieuw.length) regels.push('**Toegevoegd**', ...nieuw.map((naam) => `• ${naam}`));
+    if (gewijzigd.length) regels.push('**Bijgewerkt**', ...gewijzigd.map((naam) => `• ${naam}`));
+    if (!regels.length && !fouten.length) regels.push(beginpunt ? '✅ De server zoals hij nu is, is onthouden. Vanaf nu voeg ik alleen toe wat nieuw is.' : '✅ Er is niets nieuws. Ik heb niets veranderd.');
+    if (fouten.length) regels.push('**Niet gelukt**', ...fouten.map((f) => `• ${f}`));
     await interaction.editReply({ content: regels.join('\n').slice(0, 2000) });
   },
 };
