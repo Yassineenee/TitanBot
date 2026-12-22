@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ChannelType, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, MessageFlags, PermissionFlagsBits as P, PermissionsBitField, SlashCommandBuilder } from 'discord.js';
 import { getConfiguration, initializeJoinToCreate } from '../../services/joinToCreateService.js';
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
@@ -7,6 +7,7 @@ import { eigenRolIds } from '../../services/boosts.js';
 import { KLEUREN, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
+import { bewaarStaff, STAFF, staffRechten } from '../../services/staff.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
 import { logger } from '../../utils/logger.js';
@@ -24,6 +25,7 @@ const PERM_ROLLEN = [
 const DRAADJES = [P.CreatePublicThreads, P.CreatePrivateThreads];
 const BESTANDEN = { deny: [P.AttachFiles], pic: [P.AttachFiles] };
 const GEEN_MEDIA = { deny: [P.AttachFiles, P.EmbedLinks], pic: [P.AttachFiles], link: [P.EmbedLinks] };
+const MEELEZEN = [P.ViewChannel, P.ReadMessageHistory];
 const LEZEN = { deny: [P.SendMessages, ...DRAADJES] };
 
 // naam: tekst na de emoji, daaraan herkent de bot het kanaal. oud: eerdere naam die wordt hernoemd.
@@ -38,7 +40,7 @@ const INDELING = [
     { emoji: '🔐', naam: 'verificatie', topic: 'Verifieer je hier om de rest van de server te zien.', poort: true, open: true, deny: [P.SendMessages, P.AddReactions, ...DRAADJES] },
     { emoji: '🌴', naam: 'welkom', topic: 'Nieuwe leden worden hier begroet.', ...LEZEN },
     { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', open: true, ...LEZEN },
-    { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN },
+    { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN, staff: { 4: [P.SendMessages, P.EmbedLinks, P.AttachFiles] } },
     { emoji: '🎨', naam: 'rollen', topic: 'Kies hier je meldingen en je naamkleur.', ...LEZEN },
     { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
   ] },
@@ -59,9 +61,10 @@ const INDELING = [
     { emoji: '✨', naam: 'nieuw kanaal', type: VOICE, deny: [P.Speak, P.SendMessages] },
   ] },
   { naam: '» Tickets', oud: 'Tickets', kanalen: [] },
-  { naam: '» Team', deny: [P.ViewChannel], kanalen: [
-    ...LOGKANALEN.map(({ emoji, naam, topic }) => ({ emoji, naam, topic, deny: [P.ViewChannel] })),
-    { emoji: '🔍', naam: 'bot-logs', topic: 'Al het andere dat de bot doet, alleen voor het team.', deny: [P.ViewChannel] },
+  { naam: '» Team', deny: [P.ViewChannel], staff: { 2: MEELEZEN }, kanalen: [
+    // Helpers zien alleen de logs van hun eigen werk, vanaf Moderator zie je alles.
+    ...LOGKANALEN.map(({ emoji, naam, topic }) => ({ emoji, naam, topic, deny: [P.ViewChannel], staff: { [['mute-logs', 'bericht-logs'].includes(naam) ? 1 : 2]: MEELEZEN } })),
+    { emoji: '🔍', naam: 'bot-logs', topic: 'Al het andere dat de bot doet, alleen voor het team.', deny: [P.ViewChannel], staff: { 2: MEELEZEN } },
   ] },
 ];
 
@@ -158,6 +161,30 @@ export default {
       if (verdiend.some((bit) => iedereen.permissions.has(bit))) await iedereen.setPermissions(iedereen.permissions.remove(...verdiend), reason);
     });
 
+    // De vier staffrollen. De oude rol Moderator zat alleen op de bot en wordt de rol van de bot zelf.
+    const staff = {};
+    for (const { sleutel, naam } of STAFF) {
+      staff[sleutel] = guild.roles.cache.get(stand.rollen[sleutel]) ?? guild.roles.cache.find((r) => r.name === naam && !r.managed && r.id !== mod?.id);
+      if (staff[sleutel]) stand.rollen[sleutel] = staff[sleutel].id;
+    }
+    await deel('staff', 'rollen', 'Staffrollen', STAFF.map((r) => [r.naam, String(som(r.erbij))]), async () => {
+      const mist = staffRechten(STAFF.length).filter((bit) => !botRechten.has(bit));
+      if (mist.length) throw new Error(`de bot mist zelf: ${new PermissionsBitField(mist).toArray().join(', ')}`);
+      if (mod?.name === 'Moderator' && mod.members.every((m) => m.user.bot)) await mod.edit({ name: 'VanDaaro Bot', reason });
+      for (const [i, { sleutel, naam, color }] of STAFF.entries()) {
+        const permissions = staffRechten(i + 1);
+        if (staff[sleutel]) { await staff[sleutel].setPermissions(permissions, reason); continue; }
+        if (stand.rollen[sleutel] && !opnieuw('rollen')) continue; // zelf verwijderd: niet terugzetten
+        staff[sleutel] = await guild.roles.create({ name: naam, colors: { primaryColor: color }, hoist: true, permissions, reason });
+        stand.rollen[sleutel] = staff[sleutel].id;
+        nieuw.push(`rol ${naam}`);
+      }
+      await bewaarStaff(client, guild.id, Object.fromEntries(Object.entries(staff).filter(([, r]) => r).map(([k, r]) => [k, r.id])));
+      await ordenRollen(client, guild, mod ?? bot.roles.highest, await eigenRolIds(client, guild.id));
+      const config = await getGuildConfig(client, guild.id);
+      if (staff.senior && (config.ticketStaffRoleId === mod?.id || !guild.roles.cache.has(config.ticketStaffRoleId))) await setGuildConfig(client, guild.id, { ...config, ticketStaffRoleId: staff.senior.id });
+    });
+
     const rechtenVoor = ({ deny = [], ...item }) => {
       // De OwO-bot ziet alleen zijn eigen kanaal.
       const owo = owoRol(guild);
@@ -171,6 +198,7 @@ export default {
         ...team.map((id) => (item.stil
           ? { id, allow: extra, deny }
           : { id, allow: [...new Set([...deny, ...(item.teller && id !== bot.id ? [] : extra)])] })),
+        ...Object.entries(item.staff ?? {}).flatMap(([vanaf, allow]) => STAFF.slice(vanaf - 1).filter(({ sleutel }) => staff[sleutel]).map(({ sleutel }) => ({ id: staff[sleutel].id, allow }))),
         ...PERM_ROLLEN.filter(({ sleutel }) => item[sleutel] && rollen[sleutel]).map(({ sleutel }) => ({ id: rollen[sleutel].id, allow: item[sleutel] })),
       ];
     };
