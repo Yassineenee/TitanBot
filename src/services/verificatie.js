@@ -1,11 +1,9 @@
-// Verificatie: nieuwe mensen zien alleen "verificatie" en "regels" tot ze de som goed hebben.
+// Verificatie: nieuwe mensen zien alleen "verificatie" en "regels" tot ze op de knop klikken.
 import {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, LabelBuilder, MessageFlags, ModalBuilder,
-  PermissionFlagsBits as P, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ContainerBuilder, MessageFlags,
+  PermissionFlagsBits as P, PermissionsBitField, SeparatorBuilder, TextDisplayBuilder,
 } from 'discord.js';
-import { randomInt } from 'node:crypto';
 import { getWelcomeConfig, saveWelcomeConfig } from '../utils/database.js';
-import { checkRateLimit } from '../utils/rateLimiter.js';
 import { logger } from '../utils/logger.js';
 import { dichtTot } from './antiraid.js';
 import { beloonUitnodiger } from './beloningen.js';
@@ -29,7 +27,7 @@ export function verificatiePaneel(regelsId) {
     flags: MessageFlags.IsComponentsV2,
     components: [new ContainerBuilder().setAccentColor(HUISKLEUR)
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(
-        `### Welkom! Nog één stap\nKlik op de knop en maak een klein sommetje. Daarna gaat de hele server voor je open.${regelsId ? `\n-# Door mee te doen ga je akkoord met <#${regelsId}>.` : ''}`,
+        `### Welkom! Nog één stap\nKlik op de knop en de hele server gaat voor je open.${regelsId ? `\n-# Door mee te doen ga je akkoord met <#${regelsId}>.` : ''}`,
       ))
       .addSeparatorComponents(new SeparatorBuilder())
       .addActionRowComponents(new ActionRowBuilder().addComponents(
@@ -38,38 +36,28 @@ export function verificatiePaneel(regelsId) {
   };
 }
 
+const bezig = new Set();
 const dichtTekst = (tot) => `De verificatie is even dicht. Probeer het <t:${Math.floor(tot / 1000)}:R> opnieuw.`;
 
+/** Eén klik op de knop is genoeg. Bij een raid houdt antiraid.js de deur dicht. */
 export async function openVerificatie(interaction, client) {
-  const stand = await poort(client, interaction.guildId);
-  if (interaction.member.roles.cache.has(stand?.rolId)) {
-    return void await interaction.reply({ content: 'Je bent al geverifieerd.', flags: MessageFlags.Ephemeral });
-  }
-  const dicht = await dichtTot(client, interaction.guildId);
-  if (dicht) return void await interaction.reply({ content: dichtTekst(dicht), flags: MessageFlags.Ephemeral });
-  const [a, b] = [randomInt(2, 10), randomInt(2, 10)];
-  await interaction.showModal(new ModalBuilder().setCustomId(`verifieer_modal:${a}:${b}`).setTitle('Verifiëren').addLabelComponents(
-    new LabelBuilder().setLabel(`Hoeveel is ${a} + ${b}?`).setDescription('Zo weten we dat je geen bot bent').setTextInputComponent(
-      new TextInputBuilder().setCustomId('antwoord').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(3),
-    ),
-  ));
-}
-
-export async function rondVerificatieAf(interaction, client, [a, b]) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const { guild, member } = interaction;
   try {
-    const dicht = await dichtTot(client, guild.id);
-    if (dicht) return void await interaction.editReply(dichtTekst(dicht));
-    if (!await checkRateLimit(`${member.id}:verifieer`, 5, 60_000)) return void await interaction.editReply('Te veel pogingen. Wacht even een minuut.');
-    if (Number(interaction.fields.getTextInputValue('antwoord').trim()) !== Number(a) + Number(b)) {
-      return void await interaction.editReply('Dat klopt niet. Klik nog een keer op de knop voor een nieuwe som.');
-    }
     const stand = await poort(client, guild.id);
     const role = guild.roles.cache.get(stand?.rolId);
     if (!role) throw new Error('de rol voor leden bestaat niet meer');
     if (member.roles.cache.has(role.id)) return void await interaction.editReply('Je bent al geverifieerd.');
-    await member.roles.add(role, 'Geverifieerd');
+    const dicht = await dichtTot(client, guild.id);
+    if (dicht) return void await interaction.editReply(dichtTekst(dicht));
+    // Twee keer snel klikken mag niet twee welkomstberichten geven.
+    if (bezig.has(member.id)) return void await interaction.editReply('Even geduld, ik ben al bezig.');
+    bezig.add(member.id);
+    try {
+      await member.roles.add(role, 'Geverifieerd');
+    } finally {
+      setTimeout(() => bezig.delete(member.id), 10_000).unref();
+    }
     const chat = guild.channels.cache.find((c) => c.name.endsWith('・chat'));
     await interaction.editReply(`✅ Gelukt! Je kunt nu overal bij.${chat ? ` Zeg hallo in <#${chat.id}>.` : ''}`);
 
@@ -84,6 +72,9 @@ export async function rondVerificatieAf(interaction, client, [a, b]) {
     await interaction.editReply('Dat is niet gelukt. Stuur iemand van het team een bericht.').catch(() => {});
   }
 }
+
+// Voor wie het oude venster met de som nog open heeft staan.
+export const rondVerificatieAf = openVerificatie;
 
 /**
  * Zet de poort aan. De volgorde is belangrijk: eerst het paneel en de leden, pas daarna verliest iedereen het zicht.
