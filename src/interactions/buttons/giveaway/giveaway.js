@@ -1,20 +1,3 @@
-import {
-  giveawayJoinHandler,
-  giveawayEndHandler,
-  giveawayRerollHandler,
-  giveawayViewHandler,
-} from '../../../handlers/giveawayButtons.js';
+import { GIVEAWAY_KNOPPEN } from '../../../services/giveaways.js';
 
-function fromCustomId(handler) {
-  return {
-    name: handler.customId,
-    execute: handler.execute,
-  };
-}
-
-export default [
-  fromCustomId(giveawayJoinHandler),
-  fromCustomId(giveawayEndHandler),
-  fromCustomId(giveawayRerollHandler),
-  fromCustomId(giveawayViewHandler),
-];
+export default GIVEAWAY_KNOPPEN;
