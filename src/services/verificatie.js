@@ -11,6 +11,7 @@ import { dichtTot } from './antiraid.js';
 import { beloonUitnodiger } from './beloningen.js';
 import { logGeverifieerd } from './logkanalen.js';
 import { HUISKLEUR, plaatsOfVernieuw } from './panelen.js';
+import { meldBinnen } from './uitnodigingen.js';
 import { stuurWelkom } from './welkomstkaart.js';
 
 const sleutel = (guildId) => `guild:${guildId}:poort`;
@@ -74,6 +75,7 @@ export async function rondVerificatieAf(interaction, client, [a, b]) {
 
     await logGeverifieerd(member);
     await beloonUitnodiger(member);
+    meldBinnen(member);
     const welkom = await getWelcomeConfig(client, guild.id);
     const channel = welkom?.enabled ? guild.channels.cache.get(welkom.channelId) : null;
     if (channel?.isTextBased()) await stuurWelkom(member, channel, welkom.welcomePing);

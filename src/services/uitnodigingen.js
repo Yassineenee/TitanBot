@@ -1,10 +1,13 @@
 // Houdt bij via wiens uitnodiging iemand binnenkomt, door te kijken welke link er een keer vaker is gebruikt.
-import { ChannelType, EmbedBuilder, PermissionFlagsBits as P } from 'discord.js';
+import {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, ContainerBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits as P, SeparatorBuilder, TextDisplayBuilder,
+} from 'discord.js';
 import { poort } from './verificatie.js';
 import { logger } from '../utils/logger.js';
 
 const bekend = new Map(); // server-id -> Map(code -> { uses, max, door, kanaal, weg })
 const sleutel = (guildId) => `guild:${guildId}:uitnodigingen`;
+const OUD_GENOEG = 7 * 86_400_000; // nepaccounts zijn meestal net gemaakt
 const rij = new Map(); // één voor één per server, anders tellen twee binnenkomers dezelfde link
 
 const naarStand = (invite) => ({ uses: invite.uses ?? 0, max: invite.maxUses ?? 0, door: invite.inviterId ?? invite.inviter?.id ?? null, kanaal: invite.channelId ?? invite.channel?.id });
@@ -96,11 +99,16 @@ async function tellingen(client, guild) {
   const data = await client.db.get(sleutel(guild.id), null) ?? { leden: {}, eerder: {} };
   const rolId = (await poort(client, guild.id))?.rolId;
   const per = {};
-  const van = (id) => (per[id] ??= { er: 0, geverifieerd: 0, weg: 0, eerder: 0 });
-  for (const [id, { door }] of Object.entries(data.leden)) {
+  const van = (id) => (per[id] ??= { er: 0, geverifieerd: 0, geldig: 0, weg: 0, eerder: 0 });
+  for (const [id, { door, op }] of Object.entries(data.leden)) {
     const lid = guild.members.cache.get(id);
     if (!lid) van(door).weg++;
-    else { van(door).er++; if (!rolId || lid.roles.cache.has(rolId)) van(door).geverifieerd++; }
+    else {
+      van(door).er++;
+      if (rolId && !lid.roles.cache.has(rolId)) continue;
+      van(door).geverifieerd++;
+      if (op - lid.user.createdTimestamp >= OUD_GENOEG) van(door).geldig++;
+    }
   }
   for (const [id, n] of Object.entries(data.eerder ?? {})) van(id).eerder = n;
   return { per, data };
@@ -108,11 +116,11 @@ async function tellingen(client, guild) {
 
 export async function toonUitnodigingen(client, guild, member) {
   const { per, data } = await tellingen(client, guild);
-  const mij = per[member.id] ?? { er: 0, geverifieerd: 0, weg: 0, eerder: 0 };
+  const mij = per[member.id] ?? { er: 0, geverifieerd: 0, geldig: 0, weg: 0, eerder: 0 };
   const door = data.leden[member.id]?.door;
-  const regels = [`<@${member.id}> heeft **${mij.er}** ${mij.er === 1 ? 'lid binnengehaald dat er nog is' : 'leden binnengehaald die er nog zijn'}.`, `✅ Geverifieerd: **${mij.geverifieerd}**`, `➖ Weer weggegaan: **${mij.weg}**`];
+  const regels = [`<@${member.id}> heeft **${mij.er}** ${mij.er === 1 ? 'lid binnengehaald dat er nog is' : 'leden binnengehaald die er nog zijn'}.`, `✅ Geverifieerd: **${mij.geverifieerd}**`, `🎁 Telt mee voor beloningen en giveaways: **${mij.geldig}**`, `➖ Weer weggegaan: **${mij.weg}**`];
   if (mij.eerder) regels.push(`-# Voordat ik ging tellen, waren deze links al ${mij.eerder} keer gebruikt.`);
-  if (!data.beloond?.[member.id]) regels.push('-# Bij 5 geverifieerde leden krijg je 💎 VIP. Accounts jonger dan een week tellen daarvoor niet mee.');
+  if (!data.beloond?.[member.id]) regels.push('-# Bij 5 geverifieerde leden krijg je 💎 VIP. Accounts die bij binnenkomst jonger dan een week waren, tellen niet mee.');
   if (door) regels.push(`-# Zelf uitgenodigd door <@${door}>.`);
   return { embeds: [new EmbedBuilder().setColor(0x43d17a).setTitle('📨 Uitnodigingen').setDescription(regels.join('\n'))] };
 }
@@ -123,8 +131,6 @@ export async function topUitnodigingen(client, guild) {
     .map(([id, n], i) => `**${i + 1}.** <@${id}> - **${n.geverifieerd}** geverifieerd${n.er > n.geverifieerd ? `, ${n.er - n.geverifieerd} nog niet` : ''}${n.weg ? `, ${n.weg} weg` : ''}`);
   return { embeds: [new EmbedBuilder().setColor(0x43d17a).setTitle('📨 Meeste uitnodigingen').setDescription(lijst.join('\n') || 'Er is nog niemand binnengekomen sinds ik tel.')] };
 }
-
-const OUD_GENOEG = 7 * 86_400_000; // nepaccounts zijn meestal net gemaakt
 
 /** Uitnodigingen die meetellen voor de beloning: nog in de server, geverifieerd en met een account van minstens een week oud. */
 export async function geldigeUitnodigingen(client, guild, lidId) {
@@ -142,4 +148,83 @@ export async function geldigeUitnodigingen(client, guild, lidId) {
 export async function zetBeloond(client, guild, door) {
   const data = await client.db.get(sleutel(guild.id), null);
   if (data) await client.db.set(sleutel(guild.id), { ...data, beloond: { ...data.beloond, [door]: Date.now() } });
+}
+
+export const aantalGeldig = async (client, guild, lidId) => (await tellingen(client, guild)).per[lidId]?.geldig ?? 0;
+
+// ---- Het kanaal invites: wie bracht wie binnen, met onderaan altijd de stand ----
+
+const bordSleutel = (guildId) => `guild:${guildId}:invitebord`;
+const bordRij = new Map();
+
+async function inviteKanaal(client, guild) {
+  const id = (await client.db.get(`guild:${guild.id}:stand`, null))?.kanalen?.invites?.id;
+  const channel = guild.channels.cache.get(id);
+  return channel?.permissionsFor(guild.members.me)?.has([P.ViewChannel, P.SendMessages]) ? channel : null;
+}
+
+async function bord(client, guild) {
+  const { per } = await tellingen(client, guild);
+  const top = Object.entries(per).filter(([, n]) => n.geverifieerd).sort((a, b) => b[1].geverifieerd - a[1].geverifieerd).slice(0, 5);
+  const regels = top.map(([id, n], i) => `${['🥇', '🥈', '🥉'][i] ?? `**${i + 1}.**`} <@${id}> · **${n.geverifieerd}**`);
+  return {
+    flags: MessageFlags.IsComponentsV2,
+    components: [new ContainerBuilder().setAccentColor(0x43d17a)
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### 📨 Wie haalt de meeste mensen binnen?\n${regels.join('\n') || 'Nog niemand. Jij kunt de eerste zijn!'}`))
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(new TextDisplayBuilder().setContent('🎁 Bij **5** uitnodigingen krijg je 💎 VIP.\n-# Iemand telt mee na de verificatie, zolang diegene in de server blijft. Voor VIP en giveaways moet het account bij binnenkomst ook minstens een week oud zijn.'))
+      .addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('mijninvites').setLabel('Mijn uitnodigingen').setEmoji('📨').setStyle(ButtonStyle.Secondary)))],
+    allowedMentions: { parse: [] },
+  };
+}
+
+/** Plaatst een regel (mag leeg) en zet de stand er opnieuw onder. */
+export function werkBordBij(client, guild, regel = null) {
+  const taak = (bordRij.get(guild.id) ?? Promise.resolve()).then(async () => {
+    const channel = await inviteKanaal(client, guild);
+    if (!channel) return;
+    if (regel) await channel.send({ content: regel, allowedMentions: { parse: [] } });
+    const oud = await client.db.get(bordSleutel(guild.id), null);
+    const nieuw = await channel.send(await bord(client, guild));
+    await client.db.set(bordSleutel(guild.id), nieuw.id);
+    if (oud) await channel.messages.delete(oud).catch(() => {});
+  }).catch((error) => logger.warn(`Invitebord bijwerken mislukt: ${error.message}`));
+  bordRij.set(guild.id, taak);
+  return taak;
+}
+
+const zoveel = (n) => `**${n}** ${n === 1 ? 'uitnodiging' : 'uitnodigingen'}`;
+
+/** Na de verificatie, zodat nepaccounts en raids het kanaal niet vullen. */
+export async function meldBinnen(member) {
+  const { client, guild } = member;
+  try {
+    await rij.get(guild.id);
+    const { per, data } = await tellingen(client, guild);
+    const door = data.leden[member.id]?.door;
+    await werkBordBij(client, guild, door
+      ? `📥 <@${member.id}> is uitgenodigd door <@${door}>, die nu ${zoveel(per[door]?.geverifieerd ?? 0)} heeft.`
+      : `📥 <@${member.id}> is binnen. Ik weet niet via wie.`);
+  } catch (error) {
+    logger.warn(`Binnenkomst melden mislukt: ${error.message}`);
+  }
+}
+
+export async function meldWeg(member) {
+  const { client, guild } = member;
+  try {
+    const { per, data } = await tellingen(client, guild);
+    const door = data.leden[member.id]?.door;
+    const rolId = (await poort(client, guild.id))?.rolId;
+    if (!door || (rolId && !member.roles?.cache.has(rolId))) return; // telde niet mee
+    const naam = (member.displayName ?? member.user.username).replace(/[*_`~|\\]/g, '');
+    await werkBordBij(client, guild, `📤 **${naam}** is weg. <@${door}> heeft nu nog ${zoveel(per[door]?.geverifieerd ?? 0)}.`);
+  } catch (error) {
+    logger.warn(`Vertrek melden mislukt: ${error.message}`);
+  }
+}
+
+export async function knopMijnInvites(interaction, client) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.editReply(await toonUitnodigingen(client, interaction.guild, interaction.member));
 }

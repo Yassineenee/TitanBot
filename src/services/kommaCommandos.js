@@ -13,7 +13,7 @@ import { logger } from '../utils/logger.js';
 
 const KLEUR = 0x22c55e;
 const NL_NAMEN = {
-  waarschuw: 'warn', verban: 'ban', wis: 'purge', saldo: 'balance', dagelijks: 'daily', weer: 'weather', slot: 'lock',
+  waarschuw: 'warn', verban: 'ban', wis: 'purge', saldo: 'balance', dagelijks: 'daily', weer: 'weather', slot: 'lock', giveaway: 'gcreate',
 };
 const SNEL_MUZIEK = new Set(['leave', 'pause', 'resume', 'skip', 'stop', 'volume']);
 // Het antwoord hiervan is privé en hoort dus niet in een openbaar kanaal.
@@ -39,11 +39,13 @@ const VOORBEELD = {
   warn: '@Sam spammen in chat', kick: '@Sam luistert niet', ban: '@Sam reclame maken', timeout: '@Sam 10m even afkoelen', untimeout: '@Sam',
   unban: '123456789012345678 mag terugkomen', massban: '@Sam @Alex raid', masskick: '@Sam @Alex raid', purge: '@Sam 20', warnings: '@Sam',
   cases: '', say: 'Welkom allemaal!', dm: '@Sam Kun je even in support komen?', pay: '@Sam 100', rob: '@Sam', gamble: '50', deposit: '100',
-  withdraw: '100', fight: '@Sam', roll: '2d6', gcreate: '1d 1 Discord Nitro', weather: 'Amsterdam', calculate: '12 * 8',
+  withdraw: '100', fight: '@Sam', roll: '2d6', gcreate: '1d 1 Discord Nitro invites:3', weather: 'Amsterdam', calculate: '12 * 8',
   poll: 'Pizza of friet? | Pizza | Friet', avatar: '@Sam', userinfo: '@Sam', rank: '@Sam', balance: '@Sam', leveladd: '@Sam 2',
   levelremove: '@Sam 1', levelset: '@Sam 5', time: 'Europe/Amsterdam', countdown: '5', close: 'opgelost', priority: 'hoog',
 };
 const EXTRA = {
+  gcreate: 'De giveaway komt in het kanaal giveaways, met een ping voor wie die melding aan heeft.\nZet achter de prijs wat iemand nodig heeft om mee te doen: `invites:3`, `level:5` of `booster:ja`. Dat hoeft niet.',
+  gend: 'Makkelijker: klik op **Stoppen** onder de giveaway, of antwoord op het bericht met `,gend`.', greroll: 'Makkelijker: klik op **Opnieuw loten** onder de giveaway, of antwoord op het bericht met `,greroll`.',
   poll: 'Zet een `|` tussen de vraag en de keuzes.', purge: 'Met `,purge 20` wis je de laatste 20 berichten van iedereen, met `,purge @naam 20` alleen die van één persoon.\nBerichten ouder dan 14 dagen kan Discord niet zo verwijderen.',
   timeout: 'Iemand kan zo lang niet typen of praten. Maximaal 28 dagen. Met `,untimeout @naam` haal je het weg.',
   warn: 'Bij 3 waarschuwingen volgt een timeout van 1 uur, bij 5 een kick. Met `,warnings @naam` zie je ze allemaal.', ban: 'Met `,unban ID` maak je het ongedaan.',
@@ -276,6 +278,7 @@ async function lees(opties, tekst, message, commandoNaam) {
       const bron = await message.fetchReference().catch(() => null);
       if (bron) { await guild.members.fetch(bron.author.id).catch(() => null); waarden.push(bron.author.id); continue; }
     }
+    if (!rest && optie.name === 'messageid' && message.reference?.messageId) { waarden.push(message.reference.messageId); continue; }
     if (!rest) {
       if (optie.required) return { fout: `Je bent **${naam}** vergeten.` };
       waarden.push(undefined);
