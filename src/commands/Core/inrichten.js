@@ -343,6 +343,12 @@ export default {
       }
     }
 
+    if (result.cmds) {
+      await deel('levelmeldingen', 'kanalen', 'Levelmeldingen in cmds', [result.cmds.id], async () => {
+        await saveLevelingConfig(client, guild.id, { ...await getLevelingConfig(client, guild.id), levelUpChannel: result.cmds.id });
+      });
+    }
+
     await deel('logs', 'logs', 'Logkanalen', LOGKANALEN.map(({ naam, soorten }) => [naam, soorten, result[naam]?.id ?? null]), async () => {
       await bewaarLogkanalen(client, guild.id, result);
       const config = await getGuildConfig(client, guild.id);
