@@ -10,6 +10,7 @@ import { getGuildConfig } from './services/config/guildConfig.js';
 import { getServerCounters, saveServerCounters, updateCounter } from './services/serverstatsService.js';
 import { logger, startupLog, shutdownLog } from './utils/logger.js';
 import { checkBirthdays } from './services/birthdayService.js';
+import { stuurHerinneringen } from './services/leuk.js';
 import { controleerGiveaways } from './services/giveaways.js';
 import { loadCommands, registerCommands as registerSlashCommands } from './handlers/loaders/commandLoader.js';
 import { runSafeTask, handleTaskError, ErrorCodes } from './utils/errorHandler.js';
@@ -255,6 +256,7 @@ class TitanBot extends Client {
   setupCronJobs() {
     cron.schedule('0 6 * * *', runSafeTask('birthday_check', () => checkBirthdays(this)));
     cron.schedule('* * * * *', runSafeTask('giveaway_check', () => controleerGiveaways(this)));
+    cron.schedule('* * * * *', runSafeTask('herinneringen', () => stuurHerinneringen(this)));
     cron.schedule('*/5 * * * *', runSafeTask('voice_xp', () => geefSpraakXp(this)));
     cron.schedule('7 * * * *', runSafeTask('week_winner', () => kiesWeekwinnaars(this)));
     cron.schedule('*/15 * * * *', runSafeTask('counter_update', () => this.updateAllCounters()));
