@@ -19,6 +19,7 @@ import { rechtenOverzicht } from '../services/verificatie.js';
 import { behandelRaidCommando } from '../services/antiraid.js';
 import { bewaarBijlagen } from '../services/bestandskopie.js';
 import { telBericht } from '../services/activiteit.js';
+import { behandelAfk } from '../services/leuk.js';
 import { beperkLinks } from '../services/gifs.js';
 import { toonFilmpjes } from '../services/filmpjes.js';
 import { behandelTellen } from '../services/telspel.js';
@@ -40,6 +41,8 @@ export default {
       if (await behandelBoost(message, client)) {
         return;
       }
+
+      if (!message.system) behandelAfk(message, client);
 
       // Voorbeeld bekijken: ,test welkom, ,test boost of ,test rechten (alleen beheerders)
       const test = message.content.trim().toLowerCase().match(/^,test (welkom|boost|rechten)$/)?.[1];
