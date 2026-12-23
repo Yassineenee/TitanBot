@@ -1,5 +1,6 @@
 // ticketLogging.js
 
+import { telStaff } from '../../services/staffstats.js';
 import { ChannelType } from 'discord.js';
 import { getGuildConfig } from '../../services/config/guildConfig.js';
 import { logger } from '../logger.js';
@@ -16,6 +17,9 @@ export async function logTicketEvent({ client, guildId, event }) {
       logger.warn(`logTicketEvent invoked without valid guild: ${guildId}`);
       return;
     }
+
+    // Wie zijn eigen ticket sluit, telt niet als staffwerk.
+    if (event.type === 'close' && event.executorId !== event.userId) telStaff(client, guildId, event.executorId, 'ticket');
 
     const config = await getGuildConfig(client, guildId);
 
