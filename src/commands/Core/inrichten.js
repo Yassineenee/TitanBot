@@ -4,7 +4,7 @@ import { getConfiguration, initializeJoinToCreate } from '../../services/joinToC
 import { activateCountingGame, getCountingGameConfig } from '../../services/countingGameService.js';
 import { getServerCounters, saveServerCounters } from '../../services/serverstatsService.js';
 import { eigenRolIds } from '../../services/boosts.js';
-import { KLEUREN, kleurRollen, MELDINGEN, ordenRollen, plaatsOfVernieuw, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
+import { KLEUREN, kleurRollen, MELDINGEN, ordenRollen, plaatsOfVernieuw, regelsPaneel, rollenPaneel, ticketPaneel, zorgVoorMenurollen } from '../../services/panelen.js';
 import { kanGlimmen, rolKleuren, STIJLEN } from '../../services/rolstijl.js';
 import { bewaarLogkanalen, LOGKANALEN } from '../../services/logkanalen.js';
 import { LEDENRECHTEN, poort, verificatiePaneel, zetPoortAan } from '../../services/verificatie.js';
@@ -345,6 +345,13 @@ export default {
       }
     }
 
+    if (result.regels) {
+      const paneel = regelsPaneel(result.support?.id);
+      await deel('regels', 'kanalen', 'Regels', [paneel.components, result.regels.id], async () => {
+        const sleutel = `guild:${guild.id}:regelspaneel`;
+        await client.db.set(sleutel, (await plaatsOfVernieuw(result.regels, await client.db.get(sleutel, null), paneel)).id);
+      });
+    }
     if (result.cmds) {
       await deel('levelmeldingen', 'kanalen', 'Levelmeldingen in cmds', [result.cmds.id], async () => {
         await saveLevelingConfig(client, guild.id, { ...await getLevelingConfig(client, guild.id), levelUpChannel: result.cmds.id });
