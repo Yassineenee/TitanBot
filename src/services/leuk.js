@@ -303,7 +303,7 @@ async function quote(message) {
   if (!message.reference?.messageId) return { content: 'Antwoord op een bericht en typ dan `,quote`.' };
   const bron = await message.fetchReference().catch(() => null);
   if (!bron?.author) return { content: 'Dat bericht kan ik niet vinden.' };
-  const tekst = bron.cleanContent.replace(/<a?:(\w+):\d+>/g, '').replace(LEESBAAR, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+  const tekst = bron.cleanContent.replace(/<a?:(\w+):\d+>/g, '').replace(/^(?:#{1,3}|-#|>{1,3}) /gm, '').replace(/\*\*|__|~~|\|\||`/g, '').replace(LEESBAAR, '').replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
   if (!/[\p{L}\p{N}]/u.test(tekst)) return { content: 'In dat bericht staat geen tekst die ik op een plaatje kan zetten.' };
   if (tekst.length > 400) return { content: 'Dat bericht is te lang. Maximaal 400 tekens.' };
   const lid = await message.guild.members.fetch(bron.author.id).catch(() => null);
