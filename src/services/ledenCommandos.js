@@ -1,4 +1,5 @@
 // Commando's voor iedereen die alleen met een komma (of S?) werken.
+import { LEUKE_ALIAS, LEUKE_COMMANDOS } from './leuk.js';
 import { mijnKaart, topActief } from './activiteit.js';
 import { toonBewerkt, toonSnipe } from './snipe.js';
 import { zoekLid } from './staff.js';
@@ -14,6 +15,7 @@ async function wie(message, tekst) {
 const ONBEKEND = { content: 'Ik kan die persoon niet vinden. Vermeld iemand met een @.' };
 
 export const LEDEN_COMMANDOS = {
+  ...LEUKE_COMMANDOS,
   me: {
     gebruik: ['me', 'me @naam'], tekst: 'Laat zien hoeveel iemand typt en praat in de laatste 14 dagen. `S?me` werkt ook.',
     voer: async (message, client, tekst) => { const lid = await wie(message, tekst); return lid ? mijnKaart(client, lid) : ONBEKEND; },
@@ -30,7 +32,7 @@ export const LEDEN_COMMANDOS = {
     },
   },
 };
-export const LEDEN_ALIAS = { s: 'snipe', es: 'editsnipe', activiteit: 'me', uitnodigingen: 'invites', invite: 'invites' };
+export const LEDEN_ALIAS = { ...LEUKE_ALIAS, s: 'snipe', es: 'editsnipe', activiteit: 'me', uitnodigingen: 'invites', invite: 'invites' };
 
 export async function voerLedenCommando(message, client, naam, tekst) {
   if (!await checkRateLimit(`${message.author.id}:kaart`, 4, 20_000)) return { content: 'Rustig aan, probeer het over een paar seconden nog eens.' };

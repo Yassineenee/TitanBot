@@ -1,5 +1,6 @@
 // De vier staffrollen. Elke rol kan alles van de rol eronder, plus wat hier bij staat.
 import { ContainerBuilder, MessageFlags, PermissionFlagsBits as P, TextDisplayBuilder } from 'discord.js';
+import { telStaff, toonStaffstats } from './staffstats.js';
 import { wisSnipes } from './snipe.js';
 import { logger } from '../utils/logger.js';
 
@@ -113,6 +114,7 @@ async function dempen(message, client, tekst, aan) {
   }
   if (Boolean(lid.voice.serverMute) === aan) return `<@${lid.id}> is ${aan ? 'al' : 'niet'} gemute.`;
   await lid.voice.setMute(aan, `${message.author.tag}: ${reden || 'geen reden'}`.slice(0, 500));
+  if (aan) telStaff(client, message.guild.id, message.author.id, 'mute');
   const { logEvent } = await import('./loggingService.js');
   await logEvent({
     client, guildId: message.guild.id, eventType: 'moderation.mute',
@@ -159,7 +161,49 @@ async function rol(message, client, tekst) {
   return heeft ? `➖ <@${lid.id}> heeft **${doel.name}** niet meer.` : `✅ <@${lid.id}> heeft nu **${doel.name}**.`;
 }
 
+// ---- ,slowmode ,nick ,move ----
+
+const MAX_SLOWMODE = 6 * 3600;
+async function slowmode(message, client, tekst) {
+  const m = tekst.match(/^(\d{1,5})\s*(s|sec|m|min|u|uur|h)?$/i);
+  const uit = /^(uit|off|0)$/i.test(tekst);
+  if (!m && !uit) return 'Hoe lang? Bijvoorbeeld `,slowmode 10s`, `,slowmode 5m` of `,slowmode uit`.';
+  const seconden = uit ? 0 : Number(m[1]) * { s: 1, m: 60, u: 3600, h: 3600 }[(m[2] ?? 's')[0].toLowerCase()];
+  if (seconden > MAX_SLOWMODE) return 'Maximaal 6 uur.';
+  await message.channel.setRateLimitPerUser(seconden, `Door ${message.author.tag}`);
+  const noem = seconden % 3600 === 0 ? `${seconden / 3600} uur` : seconden % 60 === 0 ? `${seconden / 60} ${seconden === 60 ? 'minuut' : 'minuten'}` : `${seconden} seconden`;
+  return seconden ? `🐌 Iedereen kan hier nu één bericht per ${noem} sturen. Uitzetten: \`,slowmode uit\`.` : '🐇 Slowmode staat uit.';
+}
+
+async function nick(message, client, tekst) {
+  const [lid, naam] = await lidEnRest(message, tekst);
+  if (!lid) return 'Ik kan die persoon niet vinden. Vermeld iemand met een @.';
+  if (lid.id !== message.author.id) { const fout = teHoog(message, lid); if (fout) return fout; }
+  if (!lid.manageable) return `De naam van <@${lid.id}> kan ik niet aanpassen, want die staat boven mij.`;
+  if (!naam) return 'Welke naam? Bijvoorbeeld `,nick @naam Sam`. Met `,nick @naam reset` krijgt iemand zijn eigen naam terug.';
+  if (naam.length > 32) return 'Een bijnaam mag hoogstens 32 tekens zijn.';
+  const terug = /^reset$/i.test(naam);
+  await lid.setNickname(terug ? null : naam, `Door ${message.author.tag}`);
+  return terug ? `✏️ <@${lid.id}> heeft zijn eigen naam terug.` : `✏️ <@${lid.id}> heet nu **${naam.replace(/[*_\`~|\\]/g, '')}**.`;
+}
+
+async function move(message, client, tekst) {
+  const kanaal = message.member.voice?.channel;
+  if (!kanaal) return 'Ga eerst zelf in een spraakkanaal zitten. Dan haal ik diegene naar jou toe.';
+  const [lid] = await lidEnRest(message, tekst);
+  if (!lid) return 'Ik kan die persoon niet vinden. Vermeld iemand met een @.';
+  if (lid.id !== message.author.id) { const fout = teHoog(message, lid); if (fout) return fout; }
+  if (!lid.voice?.channelId) return `<@${lid.id}> zit nu niet in een spraakkanaal.`;
+  if (lid.voice.channelId === kanaal.id) return `<@${lid.id}> zit al bij je.`;
+  await lid.voice.setChannel(kanaal, `Door ${message.author.tag}`);
+  return `📞 <@${lid.id}> zit nu in <#${kanaal.id}>.`;
+}
+
 export const STAFF_COMMANDOS = {
+  nick: { niveau: 2, voer: nick, gebruik: ['nick @naam nieuwe naam', 'nick @naam reset'], voorbeeld: 'nick @Sam Sammie', tekst: 'Past de bijnaam van iemand aan.' },
+  move: { niveau: 2, voer: move, gebruik: ['move @naam'], voorbeeld: 'move @Sam', tekst: 'Haalt iemand naar het spraakkanaal waar jij in zit.' },
+  slowmode: { niveau: 3, voer: slowmode, gebruik: ['slowmode tijd', 'slowmode uit'], voorbeeld: 'slowmode 10s', tekst: 'Leden kunnen dan maar één bericht per zoveel tijd sturen in dit kanaal.' },
+  staffstats: { niveau: 4, zonder: true, voer: (message, client) => toonStaffstats(client, message.guild.id), gebruik: ['staffstats'], tekst: 'Wat elk staflid in 30 dagen heeft gedaan: warns, timeouts, mutes, kicks, bans, purges en tickets.' },
   mute: {
     niveau: 1, voer: (m, c, t) => dempen(m, c, t, true), gebruik: ['mute @naam [reden]'], voorbeeld: 'mute @Sam schreeuwen',
     tekst: 'Zet iemands microfoon uit in spraakkanalen. Typen kan diegene nog wel.\nMet `,unmute @naam` haal je het weg.',
@@ -178,7 +222,7 @@ export const STAFF_COMMANDOS = {
     tekst: 'Geeft iemand een rol, of haalt hem weg als diegene hem al heeft. Staffrollen kun je hiermee niet geven.',
   },
 };
-export const STAFF_ALIAS = { dempen: 'mute', announce: 'aankondiging', announcement: 'aankondiging', role: 'rol', cs: 'clearsnipe' };
+export const STAFF_ALIAS = { slow: 'slowmode', bijnaam: 'nick', haal: 'move', dempen: 'mute', announce: 'aankondiging', announcement: 'aankondiging', role: 'rol', cs: 'clearsnipe' };
 
 export async function voerStaffCommando(message, client, naam, tekst) {
   try {

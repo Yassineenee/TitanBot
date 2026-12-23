@@ -155,7 +155,7 @@ async function overzicht(client, member, guildConfig) {
   }
   const niveau = await staffNiveau(client, member);
   for (const [naam, c] of Object.entries(STAFF_COMMANDOS)) if (niveau >= c.niveau) lijsten[0].push(naam);
-  lijsten[4].push(...Object.keys(LEDEN_COMMANDOS));
+  for (const [naam, c] of Object.entries(LEDEN_COMMANDOS)) lijsten[c.groep ?? 4].push(naam);
   if (member.permissions.has(EIGEN.raid.recht)) lijsten[0].push('raid');
   if (member.permissions.has(EIGEN.test.recht)) lijsten[8].push('test');
   const toonLijst = (namen, teken) => namen.sort().map((n) => `\`${teken}${n}\``).join(' ').slice(0, 1024);
@@ -185,7 +185,7 @@ export async function commandoLijst(client, guild) {
     (niveau ? team[niveau - 1] : lijsten[GROEP_VAN[data.name] ?? GROEPEN.length - 1]).push(...regels);
   }
   for (const c of Object.values(STAFF_COMMANDOS)) team[c.niveau - 1].push(`\`,${c.gebruik[0]}\` - ${c.tekst.split('\n')[0]}`);
-  for (const c of Object.values(LEDEN_COMMANDOS)) lijsten[4].push(`${c.gebruik.map((g) => `\`,${g}\``).join(' / ')} - ${c.tekst}`);
+  for (const c of Object.values(LEDEN_COMMANDOS)) lijsten[c.groep ?? 4].push(`${c.gebruik.map((g) => `\`,${g}\``).join(' / ')} - ${c.tekst}`);
   team[2].push(`\`,raid aan\` / \`,raid uit\` - ${EIGEN.raid.tekst}`);
   team[EIGENAAR - 1].push(`\`,test welkom\` / \`,test boost\` / \`,test rechten\` - ${EIGEN.test.tekst}`);
   const groepen = [
@@ -334,7 +334,7 @@ export async function leesKomma(message, client, guildConfig) {
   // Zoals bij Statbot: S?me en S?top.
   const statbot = message.content.match(/^s\?\s?(me|top|m)(?:\s+([\s\S]*))?$/i);
   if (statbot) { await zeg(message, await voerLedenCommando(message, client, statbot[1].toLowerCase() === 'top' ? 'actief' : 'me', (statbot[2] ?? '').trim())); return { klaar: true }; }
-  const match = message.content.match(/^,([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/i);
+  const match = message.content.match(/^,(8b(?:all)?|[a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/i);
   if (!match) return null;
   const getypt = match[1].toLowerCase();
   let tekst = (match[2] ?? '').trim();

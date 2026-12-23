@@ -49,6 +49,29 @@ export async function zorgVoorMenurollen(client, guild) {
   return nieuw;
 }
 
+export function regelsPaneel(supportId) {
+  const regels = [
+    '**Respecteer elkaar.** Geen pesten, racisme, discriminatie of bedreigingen.',
+    '**Geen spam** en niet onnodig mensen pingen.',
+    '**Geen reclame** of invites van andere servers, ook niet via DM.',
+    '**Geen naaktbeelden, gore of illegale dingen.**',
+    "**Deel geen privégegevens of foto's van anderen** zonder toestemming.",
+    "**Gebruik elk kanaal waar het voor is.** Foto's horen in media.",
+    `**Luister naar de staff.** Oneens met een straf? Open een ticket in ${supportId ? `<#${supportId}>` : 'support'}.`,
+  ];
+  return {
+    flags: MessageFlags.IsComponentsV2,
+    components: [new ContainerBuilder().setAccentColor(HUISKLEUR)
+      .addTextDisplayComponents(tekst('## 📌 Regels van VanDaaro'))
+      .addTextDisplayComponents(tekst(regels.map((regel, i) => `${i + 1}. ${regel}`).join('\n')))
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(tekst('**Straffen**\n3 waarschuwingen is een timeout van 1 uur, 5 is een kick. Bij iets ernstigs volgt meteen een ban.'))
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(tekst("**Goed om te weten**\nDe staff kan verwijderde en bewerkte berichten en foto's terugzien, en leden kunnen de laatste terughalen met `,s`. De bot telt hoeveel je typt en praat."))],
+    allowedMentions: { parse: [] },
+  };
+}
+
 /** Naam van de kleur -> rol-id. */
 export async function kleurRollen(client, guildId) {
   const ids = await client.db.get(sleutel(guildId), {}) ?? {};
