@@ -13,6 +13,7 @@ import { commandoLijst } from '../../services/kommaCommandos.js';
 import { bewaarStaff, STAFF, staffRechten } from '../../services/staff.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
 import { owoRol } from '../../services/eigenKanaal.js';
+import { werkBordBij } from '../../services/uitnodigingen.js';
 import { logger } from '../../utils/logger.js';
 
 const { GuildText: TEXT, GuildVoice: VOICE, GuildCategory: CATEGORY } = ChannelType;
@@ -53,6 +54,7 @@ const INDELING = [
     { emoji: '📌', naam: 'regels', topic: 'De regels van VanDaaro. Lees ze even door.', open: true, ...LEZEN },
     { emoji: '🔔', naam: 'mededelingen', topic: 'Nieuws van het team.', ...LEZEN, staff: { 4: [P.SendMessages, P.EmbedLinks, P.AttachFiles] } },
     { emoji: '🎨', naam: 'rollen', topic: 'Kies hier je meldingen en je naamkleur.', ...LEZEN },
+    { emoji: '📨', naam: 'invites', topic: 'Wie heeft wie uitgenodigd? Bij 5 uitnodigingen krijg je VIP.', ...LEZEN },
     { emoji: '🚀', naam: 'boosts', topic: 'Bedankt aan iedereen die de server boost!', ...LEZEN },
   ] },
   { naam: '» Algemeen', oud: 'Text Channels', kanalen: [
@@ -411,6 +413,7 @@ export default {
       });
     }
     await client.db.set(standSleutel, stand);
+    if (result.invites && netGemaakt('invites')) await werkBordBij(client, guild);
 
     const regels = [];
     if (nieuw.length) regels.push('**Toegevoegd**', ...nieuw.map((naam) => `• ${naam}`));
