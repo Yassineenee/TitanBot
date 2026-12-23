@@ -20,7 +20,7 @@ export const poort = async (client, guildId) => await client.db.get(sleutel(guil
 export const LEDENRECHTEN = new PermissionsBitField([
   P.SendMessages, P.SendMessagesInThreads, P.EmbedLinks, P.AttachFiles, P.AddReactions, P.UseExternalEmojis, P.UseExternalStickers,
   P.ReadMessageHistory, P.UseApplicationCommands, P.UseEmbeddedActivities, P.SendPolls, P.SendVoiceMessages, P.Connect, P.Speak, P.UseVAD,
-  P.RequestToSpeak, P.ChangeNickname, P.CreateInstantInvite,
+  P.RequestToSpeak, P.ChangeNickname, P.CreateInstantInvite, P.Stream,
 ]);
 
 export function verificatiePaneel(regelsId) {
@@ -94,6 +94,7 @@ export async function zetPoortAan(client, guild, { channel, regels, lid, mod }) 
 
   const zicht = P.ViewChannel;
   const gewenst = new PermissionsBitField(lid.permissions.bitfield & LEDENRECHTEN.bitfield).add(zicht);
+  if (guild.members.me.permissions.has(P.Stream)) gewenst.add(P.Stream); // schermdelen en camera
   if (!lid.permissions.equals(gewenst)) await lid.setPermissions(gewenst, 'Verificatie');
   if (mod) {
     const erbij = [zicht, P.MentionEveryone, P.CreatePublicThreads, P.CreatePrivateThreads].filter((bit) => guild.members.me.permissions.has(bit));
