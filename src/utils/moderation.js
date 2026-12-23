@@ -2,6 +2,7 @@
 
 import { logEvent as logAuditEvent, EVENT_TYPES } from '../services/loggingService.js';
 import { formatLogLine } from './logging/logEmbeds.js';
+import { telModeratie } from '../services/staffstats.js';
 import { logger } from './logger.js';
 import { vertaal } from '../nl.js';
 import { getFromDb, setInDb } from './database.js';
@@ -86,6 +87,7 @@ export async function logEvent({ client, guild, guildId, event }) {
       return;
     }
 
+    telModeratie(client, guild.id, event);
     const eventType = ACTION_TO_EVENT_TYPE[event.action] || EVENT_TYPES.MODERATION_CONFIG;
     const data = buildModerationLogData(event);
 
