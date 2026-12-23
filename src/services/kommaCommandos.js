@@ -37,14 +37,14 @@ const OMSCHRIJVING = {
 };
 const VOORBEELD = {
   warn: '@Sam spammen in chat', kick: '@Sam luistert niet', ban: '@Sam reclame maken', timeout: '@Sam 10m even afkoelen', untimeout: '@Sam',
-  unban: '123456789012345678 mag terugkomen', massban: '@Sam @Alex raid', masskick: '@Sam @Alex raid', purge: '10', warnings: '@Sam',
+  unban: '123456789012345678 mag terugkomen', massban: '@Sam @Alex raid', masskick: '@Sam @Alex raid', purge: '@Sam 20', warnings: '@Sam',
   cases: '', say: 'Welkom allemaal!', dm: '@Sam Kun je even in support komen?', pay: '@Sam 100', rob: '@Sam', gamble: '50', deposit: '100',
   withdraw: '100', fight: '@Sam', roll: '2d6', gcreate: '1d 1 Discord Nitro', weather: 'Amsterdam', calculate: '12 * 8',
   poll: 'Pizza of friet? | Pizza | Friet', avatar: '@Sam', userinfo: '@Sam', rank: '@Sam', balance: '@Sam', leveladd: '@Sam 2',
   levelremove: '@Sam 1', levelset: '@Sam 5', time: 'Europe/Amsterdam', countdown: '5', close: 'opgelost', priority: 'hoog',
 };
 const EXTRA = {
-  poll: 'Zet een `|` tussen de vraag en de keuzes.', purge: 'Berichten ouder dan 14 dagen kan Discord niet zo verwijderen.',
+  poll: 'Zet een `|` tussen de vraag en de keuzes.', purge: 'Met `,purge 20` wis je de laatste 20 berichten van iedereen, met `,purge @naam 20` alleen die van één persoon.\nBerichten ouder dan 14 dagen kan Discord niet zo verwijderen.',
   timeout: 'Iemand kan zo lang niet typen of praten. Maximaal 28 dagen. Met `,untimeout @naam` haal je het weg.',
   warn: 'Bij 3 waarschuwingen volgt een timeout van 1 uur, bij 5 een kick. Met `,warnings @naam` zie je ze allemaal.', ban: 'Met `,unban ID` maak je het ongedaan.',
   kick: 'Diegene kan met een nieuwe uitnodiging terugkomen.', lock: 'Met `,unlock` gaat het kanaal weer open.',
@@ -117,7 +117,7 @@ function uitleg(command, getypt, subnaam, melding) {
   } else {
     const opties = ((sub ?? data).options ?? []).filter((o) => o.type > 2);
     const kop = `,${naam}${sub ? ` ${sub.name}` : ''}`;
-    const vraagt = data.name === 'poll' ? ' vraag | keuze 1 | keuze 2' : opties.map((o) => ` ${toon(o)}`).join('');
+    const vraagt = data.name === 'poll' ? ' vraag | keuze 1 | keuze 2' : data.name === 'purge' ? ' [@naam] aantal' : opties.map((o) => ` ${toon(o)}`).join('');
     const voorbeeld = !sub && VOORBEELD[data.name];
     embed.addFields({ name: 'Zo gebruik je het', value: `\`${kop}${vraagt}\`${voorbeeld ? `\nBijvoorbeeld: \`${kop} ${voorbeeld}\`` : ''}` });
     if (opties.length && data.name !== 'poll') {
@@ -251,6 +251,10 @@ async function lees(opties, tekst, message, commandoNaam) {
   const { guild } = message;
   let rest = tekst.trim();
   if (commandoNaam === 'poll' && rest.includes('|')) return { waarden: rest.split('|').map((d) => d.trim()).filter(Boolean).slice(0, 11) };
+
+  // ,purge @naam 20 en ,purge 20 @naam mogen allebei.
+  if (commandoNaam === 'purge') rest = rest.replace(/^(\S+)\s+(\d{1,3})$/, (heel, wie, aantal) => (/^\d{1,3}$/.test(wie) ? heel : `${aantal} ${wie}`));
+  if (commandoNaam === 'purge' && /^<@!?\d+>$/.test(rest)) return { fout: 'Zet er een aantal achter, bijvoorbeeld `,purge @naam 20`.' };
 
   const waarden = [];
   const vrij = opties.filter((o) => o.type === 3 && !o.choices?.length && o.name !== 'users');
