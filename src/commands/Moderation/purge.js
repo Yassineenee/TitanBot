@@ -6,6 +6,23 @@ import { getColor } from '../../config/bot.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 import { replyUserError, ErrorTypes } from '../../utils/errorHandler.js';
+const MAX_LEEFTIJD = 14 * 24 * 60 * 60_000 - 60_000; // ouder kan Discord niet in één keer verwijderen
+const MAX_PAGINAS = 10; // zoek hooguit 1000 berichten terug
+
+/** De laatste berichten van één persoon in dit kanaal. */
+async function zoekVan(channel, userId, aantal) {
+  const gevonden = [];
+  let before;
+  for (let i = 0; i < MAX_PAGINAS && gevonden.length < aantal; i++) {
+    const pagina = await channel.messages.fetch({ limit: 100, cache: false, ...(before && { before }) });
+    const recent = [...pagina.values()].filter((m) => Date.now() - m.createdTimestamp < MAX_LEEFTIJD);
+    gevonden.push(...recent.filter((m) => m.author.id === userId));
+    if (pagina.size < 100 || recent.length < pagina.size) break;
+    before = pagina.lastKey();
+  }
+  return gevonden.slice(0, aantal);
+}
+
 export default {
     data: new SlashCommandBuilder()
     .setName("purge")
@@ -15,6 +32,11 @@ export default {
         .setName("amount")
         .setDescription("Number of messages (1-100)")
         .setRequired(true),
+    )
+    .addUserOption((option) =>
+      option
+        .setName("user")
+        .setDescription("Alleen berichten van dit lid"),
     )
 .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages),
   category: "moderation",
@@ -40,9 +62,12 @@ export default {
       return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: 'Please specify a number between 1 and 100.' });
 
     try {
-      const fetched = await channel.messages.fetch({ limit: amount });
-      const deleted = await channel.bulkDelete(fetched, true);
-      const deletedCount = deleted.size;
+      const user = interaction.options.getUser("user");
+      const fetched = user ? await zoekVan(channel, user.id, amount) : await channel.messages.fetch({ limit: amount });
+      const deletedCount = user && !fetched.length ? 0 : (await channel.bulkDelete(fetched, true)).size;
+      if (user && !deletedCount) {
+        return await replyUserError(interaction, { type: ErrorTypes.VALIDATION, message: `Ik vind hier geen berichten van <@${user.id}> van de laatste 14 dagen.` });
+      }
 
       await logEvent({
         client,
@@ -51,7 +76,7 @@ export default {
           action: "Messages Purged",
           target: `${channel} (${deletedCount} messages)`,
           executor: `${interaction.user.tag} (${interaction.user.id})`,
-          reason: `Deleted ${deletedCount} messages`,
+          reason: user ? `${deletedCount} berichten van <@${user.id}> verwijderd` : `Deleted ${deletedCount} messages`,
           metadata: {
             channelId: channel.id,
             messageCount: deletedCount,
@@ -65,7 +90,7 @@ export default {
         embeds: [
           successEmbed(
             "Messages Purged",
-            `Deleted ${deletedCount} messages in ${channel}.`,
+            user ? `${deletedCount} ${deletedCount === 1 ? 'bericht' : 'berichten'} van <@${user.id}> verwijderd in ${channel}.` : `Deleted ${deletedCount} messages in ${channel}.`,
           ),
         ],
         flags: MessageFlags.Ephemeral,
