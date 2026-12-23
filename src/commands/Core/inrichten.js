@@ -22,7 +22,7 @@ const PERM_ROLLEN = [
   { sleutel: 'pic', naam: '📸 Pic Perms', color: 0xf5a623, rechten: [] },
   { sleutel: 'link', naam: '🔗 Link Perms', color: 0x3aa6ff, rechten: [] },
   { sleutel: 'ladies', naam: 'Ladies', color: 0xf5a3d0, rechten: [], apart: true },
-  { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.Stream, P.UseSoundboard, P.UseExternalSounds] },
+  { sleutel: 'vc', naam: '🎥 VC Perms', color: 0xa259ff, rechten: [P.UseSoundboard, P.UseExternalSounds] },
   // als: krijgt in de kanalen hetzelfde als die andere rol. apart: eigen groep in de ledenlijst.
   { sleutel: 'vip', naam: '💎 VIP', color: 0x22d3ee, rechten: [], als: 'pic', apart: true },
   { sleutel: 'week', naam: '🏆 Meest actief', color: 0xf97316, rechten: [], apart: true },
